@@ -9,9 +9,6 @@ const nextConfig: NextConfig = {
   },
   // 构建输出目录可用 NEXT_DIST_DIR 覆盖（用于与 dev server 并行的验证构建）
   distDir: process.env.NEXT_DIST_DIR || ".next",
-  typescript: {
-    ignoreBuildErrors: true,
-  },
   reactStrictMode: false,
 };
 

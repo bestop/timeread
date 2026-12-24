@@ -96,7 +96,7 @@ export async function ensureDaily(date?: string): Promise<DailyInfo> {
             quoteId: picked.quoteId ?? 'none',
             variant: 0,
             showDate,
-            image: picked.image,
+            image: new Uint8Array(picked.image),
           },
         });
         return picked;
@@ -126,14 +126,14 @@ export async function ensureDaily(date?: string): Promise<DailyInfo> {
         data: {
           backgroundId: picked.backgroundId ?? 'none',
           quoteId: picked.quoteId ?? 'none',
-          image: picked.image,
+          image: new Uint8Array(picked.image),
         },
       });
       return picked;
     }
 
-    const hasImage = record.image && Buffer.from(record.image).length > 0;
-    if (!hasImage) {
+    const imageBytes = record.image;
+    if (!imageBytes || imageBytes.length === 0) {
       // 图片缺失（素材改动置空 / 显隐切换 / 旧数据迁移）→ 重生成
       const bgData = bg
         ? await db.background.findUnique({ where: { id: bg.id }, select: { data: true } }).then((r) => (r?.data ? Buffer.from(r.data) : null))
@@ -146,7 +146,7 @@ export async function ensureDaily(date?: string): Promise<DailyInfo> {
         paletteKey: bg?.palette ?? 'auto',
         showDate: record.showDate,
       });
-      await db.dailyCard.update({ where: { date: d }, data: { image: buffer } });
+      await db.dailyCard.update({ where: { date: d }, data: { image: new Uint8Array(buffer) } });
       return {
         date: d,
         variant: record.variant,
@@ -173,7 +173,7 @@ export async function ensureDaily(date?: string): Promise<DailyInfo> {
       quoteFootnote: quote?.footnote ?? null,
       showDate: record.showDate,
       updatedAt: record.updatedAt ? new Date(record.updatedAt).getTime() : nowMs(),
-      image: Buffer.from(record.image),
+      image: Buffer.from(imageBytes),
     };
   })();
 
@@ -201,7 +201,7 @@ export async function regenerateDaily(date?: string): Promise<DailyInfo> {
         variant,
         backgroundId: picked.backgroundId ?? 'none',
         quoteId: picked.quoteId ?? 'none',
-        image: picked.image,
+        image: new Uint8Array(picked.image),
       },
     });
   } else {
@@ -212,7 +212,7 @@ export async function regenerateDaily(date?: string): Promise<DailyInfo> {
         backgroundId: picked.backgroundId ?? 'none',
         quoteId: picked.quoteId ?? 'none',
         showDate,
-        image: picked.image,
+        image: new Uint8Array(picked.image),
       },
     });
   }

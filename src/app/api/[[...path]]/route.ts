@@ -167,7 +167,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         }
         const out = await img.flatten({ background: '#ffffff' }).jpeg({ quality: 86, mozjpeg: true }).toBuffer();
         const row = await db.background.create({
-          data: { label: sanitizeLabel(file.name), origin: 'upload', palette: 'auto', data: out },
+          data: { label: sanitizeLabel(file.name), origin: 'upload', palette: 'auto', data: new Uint8Array(out) },
         });
         created.push({ id: row.id, label: row.label });
       } catch (e) {

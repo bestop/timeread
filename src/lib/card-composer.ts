@@ -182,11 +182,11 @@ function layoutParagraphs(
   fs: number,
   maxW: number,
   gapRatio = 0.55,
-): { lines: Omit<RenderLine, 'top'>[][]; totalH: number; lh: number } {
+): { lines: LineItem[][]; totalH: number; lh: number } {
   const lh = Math.round(fs * 1.78);
   const spacing = Math.round(fs * 0.1);
   // 闭合标点（，。、！？等）始终允许悬挂到行尾之外，确保绝不出现行首标点
-  const groups: Omit<RenderLine, 'top'>[][] = [];
+  const groups: LineItem[][] = [];
   let cur: LineItem[] = [];
   let curW = 0;
 

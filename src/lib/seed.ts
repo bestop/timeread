@@ -211,7 +211,7 @@ export async function ensureSeeded(): Promise<void> {
           const buf = await generateWatercolorBg(spec, i);
           await db.background
             .create({
-              data: { id: seedBgId(i), label: spec.name, origin: 'preset', palette: spec.palette, data: buf },
+              data: { id: seedBgId(i), label: spec.name, origin: 'preset', palette: spec.palette, data: new Uint8Array(buf) },
             })
             .catch(() => {
               /* 并发种子冲突：已存在则跳过 */

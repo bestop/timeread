@@ -29,11 +29,13 @@ import { Trash2, Loader2, SquarePen, CalendarCheck, Check } from 'lucide-react';
 import { toast } from 'sonner';
 import { FormattedQuote } from './FormattedQuote';
 import { plainLength } from '@/lib/text-parser';
+import { SEASON_OPTIONS, SEASON_LABELS, currentSeason, type Season } from '@/lib/season';
 
 interface QuoteItem {
   id: string;
   content: string;
   footnote: string | null;
+  season: Season | null;
   createdAt: string;
 }
 
@@ -44,15 +46,44 @@ interface DailyInfoLite {
   [key: string]: unknown;
 }
 
+/** 季节选择：不限 / 春夏秋冬（radiogroup 语义，键盘可达） */
+function SeasonPicker({ value, onChange }: { value: '' | Season; onChange: (v: '' | Season) => void }) {
+  return (
+    <div role="radiogroup" aria-label="季节标注" className="flex flex-wrap gap-1.5">
+      {SEASON_OPTIONS.map((opt) => {
+        const checked = value === opt.value;
+        return (
+          <button
+            key={opt.value || 'any'}
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            onClick={() => onChange(opt.value)}
+            className={`h-8 min-w-[3.25rem] rounded-[2px] border px-3 text-xs tracking-[0.2em] transition-all duration-300 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ink)]/60 ${
+              checked
+                ? 'border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)]'
+                : 'border-[var(--hairline)] text-[var(--ink-soft)] hover:border-[var(--ink-faint)] hover:bg-white/50'
+            }`}
+          >
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function QuotesTab() {
   const queryClient = useQueryClient();
   const [content, setContent] = useState('');
   const [footnote, setFootnote] = useState('');
+  const [season, setSeason] = useState<'' | Season>('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
   // 编辑态：正在修润的文案与表单字段
   const [editing, setEditing] = useState<QuoteItem | null>(null);
   const [editContent, setEditContent] = useState('');
   const [editFootnote, setEditFootnote] = useState('');
+  const [editSeason, setEditSeason] = useState<'' | Season>('');
 
   const { data, isLoading } = useQuery({
     queryKey: ['quotes'],
@@ -84,7 +115,7 @@ export function QuotesTab() {
       const res = await fetch('/api/quotes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, footnote }),
+        body: JSON.stringify({ content, footnote, season: season || null }),
       });
       const resData = await res.json();
       if (!res.ok) throw new Error(resData.error || '保存失败');
@@ -94,6 +125,7 @@ export function QuotesTab() {
       toast.success('文字已收入库中');
       setContent('');
       setFootnote('');
+      setSeason('');
       refresh();
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : '保存失败'),
@@ -118,7 +150,7 @@ export function QuotesTab() {
       const res = await fetch(`/api/quotes/${editing.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: editContent, footnote: editFootnote }),
+        body: JSON.stringify({ content: editContent, footnote: editFootnote, season: editSeason || null }),
       });
       const resData = await res.json();
       if (!res.ok) throw new Error(resData.error || '保存失败');
@@ -154,10 +186,13 @@ export function QuotesTab() {
     setEditing(it);
     setEditContent(it.content);
     setEditFootnote(it.footnote ?? '');
+    setEditSeason(it.season ?? '');
   };
 
   const plen = plainLength(content);
   const editPlen = plainLength(editContent);
+  // 当前季节：用于列表中「当季」标记（仅影响展示，不影响服务端抽签）
+  const nowSeason = currentSeason();
 
   return (
     <div>
@@ -214,6 +249,10 @@ export function QuotesTab() {
                 </p>
               )}
             </div>
+            <div className="space-y-2">
+              <p className="text-xs tracking-[0.2em] text-[var(--ink-soft)]">季节标注 · 当季优先抽到（可选）</p>
+              <SeasonPicker value={season} onChange={setSeason} />
+            </div>
             <button
               onClick={() => createQuote.mutate()}
               disabled={createQuote.isPending || !content.trim() || plen > 500}
@@ -225,7 +264,7 @@ export function QuotesTab() {
             </button>
             <p className="border-l-2 border-[var(--hairline)] pl-3.5 text-xs leading-[1.9] text-[var(--ink-faint)]">
               【文字】呈色块高亮，~~文字~~呈下划线；空行分段，卡片自动排版，
-              字多时自动缩小字号以合于版心。
+              字多时自动缩小字号以合于版心。标注季节的文案，在当季更常与图相遇。
             </p>
           </div>
         </div>
@@ -265,9 +304,24 @@ export function QuotesTab() {
                     </p>
                   )}
                   <div className="mt-3 flex items-center justify-between gap-2">
-                    <span className="text-[11px] tracking-[0.12em] text-[var(--ink-faint)]/80">
-                      {new Date(it.createdAt).toLocaleDateString('zh-CN')}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] tracking-[0.12em] text-[var(--ink-faint)]/80">
+                        {new Date(it.createdAt).toLocaleDateString('zh-CN')}
+                      </span>
+                      {it.season && (
+                        <span
+                          className={`inline-flex items-center rounded-[2px] border px-1.5 py-px text-[10px] tracking-[0.2em] ${
+                            it.season === nowSeason
+                              ? 'border-[var(--accent)]/40 bg-[var(--accent)]/[0.07] text-[var(--accent)]'
+                              : 'border-[var(--hairline)] text-[var(--ink-soft)]'
+                          }`}
+                          title={it.season === nowSeason ? '正当季：今日抽签优先' : '应季时优先抽到'}
+                        >
+                          {it.season === nowSeason ? '当季 · ' : ''}
+                          {SEASON_LABELS[it.season]}
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-0.5 sm:gap-1">
                       {daily?.quoteId === it.id ? (
                         <span className="inline-flex items-center gap-1.5 px-1.5 text-[11px] tracking-[0.16em] text-[var(--accent)]">
@@ -383,6 +437,10 @@ export function QuotesTab() {
                   {editFootnote.length} / 160
                 </p>
               )}
+            </div>
+            <div className="space-y-2">
+              <p className="text-xs tracking-[0.2em] text-[var(--ink-soft)]">季节标注 · 当季优先抽到（可选）</p>
+              <SeasonPicker value={editSeason} onChange={setEditSeason} />
             </div>
             <button
               onClick={() => updateQuote.mutate()}

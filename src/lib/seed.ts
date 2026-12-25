@@ -2,6 +2,7 @@
 // 图片本体直接写入数据库（Postgres BYTEA / SQLite BLOB），跨实例持久化，不再依赖临时文件
 import sharp from 'sharp';
 import { db, ensureSchema, IS_POSTGRES } from './db';
+import type { Season } from './season';
 
 // ---------- 确定性随机 ----------
 export function mulberry32(seed: number) {
@@ -96,7 +97,7 @@ export async function generateWatercolorBg(spec: BgSpec, idx: number): Promise<B
 }
 
 // ---------- 初始文案（源自参考日签卡） ----------
-const INITIAL_QUOTES: { content: string; footnote?: string }[] = [
+const INITIAL_QUOTES: { content: string; footnote?: string; season?: Season | null }[] = [
   {
     content:
       '你一定要~~少吃多睡~~【多存钱】，多健身。\n别总觉得没找对人，压根没有对的人，只有越来越好的自己。\n向外求，求而不得；向内求，生生不息。\n很多人都没有你早上喝的那杯水重要。',
@@ -137,6 +138,7 @@ const INITIAL_QUOTES: { content: string; footnote?: string }[] = [
   },
   {
     content: "冬天最暖的不是炉火，是有人提醒你“天冷了，多穿点”。\n\n被人惦记着，再长的夜也不会冷。\n\n愿你出门有灯，回家有饭，~~心里有惦记的人~~。",
+    season: 'winter',
   },
   {
     content: "古人造字，早已把答案藏进笔画里：忙，是【心亡】；息，是自心。\n\n人一忙，心就远了；停下来喘口气，才听得见自己的心跳。\n\n再要紧的事，也别让心走丢。~~慢慢来~~，才走得远。",
@@ -147,6 +149,7 @@ const INITIAL_QUOTES: { content: string; footnote?: string }[] = [
   {
     content: "叶子落了，不是树的舍弃，是季节的叮嘱。\n\n该告别的，就好好告别；该放下的，就轻轻放下。\n\n万物有时，聚散有时。落下的叶子，是在教我们【轻轻地放手】。",
     footnote: "Nothing gold can stay.",
+    season: 'autumn',
   },
   {
     content: "日子偶尔灰暗，但请相信，~~灰是光的影子~~。\n\n天总会亮，花总会开，你担心的事，总会有答案。\n\n【心里有光的人】，走到哪里都是晴天。",
@@ -169,77 +172,98 @@ const INITIAL_QUOTES: { content: string; footnote?: string }[] = [
   },
   {
     content: "一年将尽，把遗憾留给旧岁，把【期待】留给新年。\n\n谢谢你今年也认真生活了：辛苦了，也~~好好的~~。\n\n新的一年，愿你眼里有光，手上有事，心里有人，脚下有路。",
+    season: 'winter',
   },
   // 季节主题包：春 / 夏 / 秋 / 冬 各 5 条（2026-12 补充；英文注脚为公版名句）
   // 季节主题包 · 春（5 条）
   {
     content: "春风不挑门第，吹到谁家，谁家就开了花。\n\n日子也一样，不挑早晚，【认真过的人】，先等到春天。\n\n慢慢来，所有的种子，都有自己的花期。",
+    season: 'spring',
   },
   {
     content: "春天的美，在于万物都有~~重新开始~~的意思。\n\n草可以再绿，花可以再开，人也一样——昨天的遗憾，今天可以重头。\n\n别怕起步晚，【春天从不催促谁】，只负责叫醒。",
+    season: 'spring',
   },
   {
     content: "趁春光正好，把心里的窗户打开，让风进来，让光进来。\n\n有些事想不通，就出去走走；有些人放不下，就交给时间。\n\n春天最擅长的事，是【把旧的翻篇，把新的叫醒】。",
+    season: 'spring',
   },
   {
     content: "燕子回来的时候，不问去年的风雨，只管衔今年的新泥。\n\n人也该这样：不为过去叹息，只为眼前忙碌。\n\n春天是做事的季节：想种的，现在就种；~~想见的，现在就去见~~。",
+    season: 'spring',
   },
   {
     content: "你看那些开在路边的花，没有人鼓掌，也开得那样认真。\n\n开花是花自己的事，不为谁看，也不为谁停。\n\n人也一样：~~认真生活的人~~，自带春光。",
     footnote: "And then my heart with pleasure fills, and dances with the daffodils.",
+    season: 'spring',
   },
   // 季节主题包 · 夏（5 条）
   {
     content: "夏天把日子拉得很长，长得足够把一件事做完，把一句话说清。\n\n别辜负这样的白昼——早起一点，多做一点，~~晚上就能睡得更香~~。\n\n热烈的季节，适合【热烈地活】。",
+    season: 'summer',
   },
   {
     content: "蝉在树上叫了整个夏天，不为谁听，只为了不辜负这一季。\n\n人也该有一件这样的事：不为掌声，只为喜欢，认真地做下去。\n\n夏天教会我们：~~热爱本身~~，就是意义。",
+    season: 'summer',
   },
   {
     content: "一碗凉面，一块西瓜，一把竹椅，树荫底下就是整个夏天。\n\n幸福从来不大，它藏在~~具体的小事~~里：一口凉、一阵风、一片荫。\n\n【把小日子过甜】，就是大本事。",
+    season: 'summer',
   },
   {
     content: "草在夏天最像自己——不羡慕树的高，不嫉妒花的香，只管绿得踏实。\n\n人也一样，不必活成别人的样子；你的位置，就是你的天地。\n\n【一片草叶】，也是星辰一样的旅程。",
     footnote: "I believe a leaf of grass is no less than the journey-work of the stars.",
+    season: 'summer',
   },
   {
     content: "夏天就要过夏天的样子：吃当季的瓜果，吹当季的风，淋一场当季的雨。\n\n别在夏天想冬天的雪，也别在冬天想夏天的凉——【活在当下这一季】，才是真的活。\n\n四季各有各的好，~~一样都别错过~~。",
     footnote: "Live in each season as it passes; breathe the air, drink the drink, taste the fruit, and resign yourself to the influence of the earth.",
+    season: 'summer',
   },
   // 季节主题包 · 秋（5 条）
   {
     content: "秋天是算账的季节：春天种了什么，夏天忙了什么，秋天都会如实告诉你。\n\n但也不必慌——收多收少，都是自己的；【尽了力的人】，秋天都算丰收。",
+    season: 'autumn',
   },
   {
     content: "天高了，云淡了，风把树叶一片一片地还给大地。\n\n人也该学学秋天的利落：该收的收，该放的放，~~该翻篇的翻篇~~。\n\n【心里空一点】，才装得下更重要的事。",
+    season: 'autumn',
   },
   {
     content: "桂花开了，不声不响，香满了整条巷子。\n\n真正的香，从不张扬；真正厉害的人，也常常安安静静。\n\n学桂花：~~把日子过香~~，不把日子过响。",
+    season: 'autumn',
   },
   {
     content: "秋天的果实都懂得低头：越饱满，越谦逊；越成熟，越~~不动声色~~。\n\n麦穗如此，人也如此。\n\n【成熟是一种味道】，像秋天的雾气和果子，温厚而清甜。",
     footnote: "Season of mists and mellow fruitfulness.",
+    season: 'autumn',
   },
   {
     content: "叶子落的时候，树没有挽留，叶也没有抱怨，各自身上都带着一整年的光。\n\n离别也可以是体面的：~~好好告别~~，然后各自去成为新的风景。\n\n每一片叶子，都曾对树说过【我认真地绿过】。",
     footnote: "Every leaf speaks bliss to me, fluttering from the autumn tree.",
+    season: 'autumn',
   },
   // 季节主题包 · 冬（5 条）
   {
     content: "冬天的好，是简单：一碗热汤，一床厚被，一句“到家了”。\n\n季节越冷，越能看见~~哪些是暖的~~：身子要暖，屋子要暖，人心也要暖。\n\n【把冷交给冬天】，把暖留给自己。",
+    season: 'winter',
   },
   {
     content: "雪把大地盖住，不是掩盖，是让土地好好睡一觉。\n\n人也一样：累了就休，困了就睡，不必为“什么都不做”而愧疚。\n\n冬天教我们的第一件事，是【允许自己休息】。",
+    season: 'winter',
   },
   {
     content: "炉火不急，慢慢烧，才烧得久；日子不赶，慢慢过，才过得有味。\n\n冬天最适合慢火慢炖：一锅汤，一本书，一个不慌不忙的下午。\n\n【慢一点】，才热得透。",
+    season: 'winter',
   },
   {
     content: "腊梅在最冷的时候开，雪越大，香越清。\n\n人也一样：难处不是白挨的，挨过去的，都在心里开成了花。\n\n【冷到极处】，自有暗香。",
+    season: 'winter',
   },
   {
     content: "冬天再长，也只是春天的一段路。\n\n雪下藏着麦子，枝上含着芽；所有的沉默，都在悄悄积蓄。\n\n别急着下结论——【熬过冬天的】，都算赢。",
     footnote: "If Winter comes, can Spring be far behind?",
+    season: 'winter',
   },
 ];
 
@@ -294,7 +318,7 @@ export async function ensureSeeded(): Promise<void> {
           const q = INITIAL_QUOTES[i];
           await db.quote
             .create({
-              data: { id: seedQuoteId(i), content: q.content, footnote: q.footnote ?? null },
+              data: { id: seedQuoteId(i), content: q.content, footnote: q.footnote ?? null, season: q.season ?? null },
             })
             .catch(() => {
               /* 并发种子冲突：已存在则跳过 */

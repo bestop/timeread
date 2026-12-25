@@ -23,6 +23,7 @@ model Quote {
   id        String   @id @default(cuid())
   content   String   // 正文，支持【高亮】与~~下划线~~标记
   footnote  String?  // 底部英文注脚（手写体）
+  season    String?  // 季节标注：spring/summer/autumn/winter，空=不限季（当季优先抽签）
   createdAt DateTime @default(now())
 }
 

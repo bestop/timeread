@@ -8,6 +8,7 @@ import { ensureSeeded } from '@/lib/seed';
 import { ensureDaily, regenerateDaily, listHistory, invalidateCardFor, composeSquareCard } from '@/lib/daily';
 import { todayStr } from '@/lib/date-utils';
 import { plainLength } from '@/lib/text-parser';
+import { parseSeason } from '@/lib/season';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -69,7 +70,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     await ensureSeeded();
     const items = await db.quote.findMany({
       orderBy: { createdAt: 'desc' },
-      select: { id: true, content: true, footnote: true, createdAt: true },
+      select: { id: true, content: true, footnote: true, season: true, createdAt: true },
     });
     return json({ items });
   }
@@ -127,13 +128,14 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   // 新增文字素材
   if (segs[0] === 'quotes' && segs.length === 1) {
     await ensureSeeded();
-    const body = (await req.json().catch(() => ({}))) as { content?: string; footnote?: string };
+    const body = (await req.json().catch(() => ({}))) as { content?: string; footnote?: string; season?: string };
     const content = (body.content ?? '').trim();
     const footnote = (body.footnote ?? '').trim() || null;
+    const season = parseSeason(body.season);
     if (!content) return json({ error: '正文不能为空' }, 400);
     if (plainLength(content) > 500) return json({ error: '正文过长（纯文字请控制在 500 字内）' }, 400);
     if (footnote && footnote.length > 160) return json({ error: '英文注脚过长' }, 400);
-    const row = await db.quote.create({ data: { content, footnote } });
+    const row = await db.quote.create({ data: { content, footnote, season } });
     // 新素材入池不改动今日卡片：当日选取已定，点「再取一签」或「选为今日」即可用上新素材
     return json({ item: row });
   }
@@ -257,15 +259,16 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   if (segs[0] === 'quotes' && segs.length === 2) {
     await ensureSeeded();
     const id = segs[1];
-    const body = (await req.json().catch(() => ({}))) as { content?: string; footnote?: string };
+    const body = (await req.json().catch(() => ({}))) as { content?: string; footnote?: string; season?: string };
     const content = (body.content ?? '').trim();
     const footnote = (body.footnote ?? '').trim() || null;
     if (!content) return json({ error: '正文不能为空' }, 400);
     if (plainLength(content) > 500) return json({ error: '正文过长（纯文字请控制在 500 字内）' }, 400);
     if (footnote && footnote.length > 160) return json({ error: '英文注脚过长' }, 400);
+    // season 未传时保持原标注；传空串则清除标注
     const row = await db.quote.update({
       where: { id },
-      data: { content, footnote },
+      data: { content, footnote, ...(body.season !== undefined && { season: parseSeason(body.season) }) },
     }).catch(() => null);
     if (!row) return json({ error: '文案不存在' }, 404);
     // 今日日签正在使用该文案 → 置空图片触发重合成

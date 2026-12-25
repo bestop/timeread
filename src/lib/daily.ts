@@ -3,6 +3,7 @@ import { db } from './db';
 import { ensureSeeded, mulberry32, hashStr } from './seed';
 import { composeCard } from './card-composer';
 import { todayStr, isValidDateStr } from './date-utils';
+import { seasonOfDate } from './season';
 
 const FALLBACK_CONTENT = '愿你眼里有光，心中有暖，~~无惧岁月漫长~~。';
 
@@ -31,13 +32,17 @@ async function pickAndCompose(date: string, variant: number, showDate: boolean):
     }),
     db.quote.findMany({
       orderBy: { createdAt: 'asc' },
-      select: { id: true, content: true, footnote: true },
+      select: { id: true, content: true, footnote: true, season: true },
     }),
   ]);
 
   const rnd = mulberry32(hashStr(`${date}#${variant}`));
   const bg = bgs.length ? bgs[Math.floor(rnd() * bgs.length) % bgs.length] : null;
-  const quote = quotes.length ? quotes[Math.floor(rnd() * 10007) % quotes.length] : null;
+  // 文案：应季优先——当季有标注素材时 70% 从当季池抽，其余（及无标注文案）走全库随机；
+  // 结果仅由 (date, variant) 决定，同日重合成不变
+  const inSeason = quotes.filter((q) => q.season === seasonOfDate(date));
+  const pool = inSeason.length > 0 && rnd() < 0.7 ? inSeason : quotes;
+  const quote = pool.length ? pool[Math.floor(rnd() * 10007) % pool.length] : null;
 
   // 仅按需取选中背景的二进制
   let bgData: Buffer | null = null;

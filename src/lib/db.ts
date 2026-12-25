@@ -55,6 +55,7 @@ const PG_STATEMENTS = [
     "id" TEXT NOT NULL PRIMARY KEY,
     "content" TEXT NOT NULL,
     "footnote" TEXT,
+    "season" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE TABLE IF NOT EXISTS "DailyCard" (
@@ -80,6 +81,8 @@ const PG_STATEMENTS = [
 const PG_MIGRATIONS = [
   `ALTER TABLE "DailyCard" ADD COLUMN IF NOT EXISTS "showDate" BOOLEAN NOT NULL DEFAULT true`,
   `ALTER TABLE "DailyCard" ADD COLUMN IF NOT EXISTS "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP`,
+  // 文字季节标注（spring/summer/autumn/winter，空=不限）：当季优先抽签
+  `ALTER TABLE "Quote" ADD COLUMN IF NOT EXISTS "season" TEXT`,
 ];
 
 const SQLITE_STATEMENTS = [
@@ -95,6 +98,7 @@ const SQLITE_STATEMENTS = [
     "id" TEXT NOT NULL PRIMARY KEY,
     "content" TEXT NOT NULL,
     "footnote" TEXT,
+    "season" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
   `CREATE TABLE IF NOT EXISTS "DailyCard" (
@@ -126,6 +130,13 @@ async function migrateSqliteColumns(): Promise<void> {
   }
   if (!cols.includes('updatedAt')) {
     await db.$executeRawUnsafe(`ALTER TABLE "DailyCard" ADD COLUMN "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`);
+  }
+  // 文字季节标注（spring/summer/autumn/winter，空=不限）：当季优先抽签
+  const quoteCols = (await db.$queryRawUnsafe<{ name: string }[]>(`PRAGMA table_info("Quote")`)).map(
+    (c) => c.name,
+  );
+  if (!quoteCols.includes('season')) {
+    await db.$executeRawUnsafe(`ALTER TABLE "Quote" ADD COLUMN "season" TEXT`);
   }
 }
 

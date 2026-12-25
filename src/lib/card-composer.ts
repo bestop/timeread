@@ -238,11 +238,12 @@ function layoutParagraphs(
 function layoutCard(
   paras: Segment[][],
   geom: Geom,
-  opts?: { bodyTop?: number },
+  opts?: { bodyTop?: number; bodyBottomPad?: number },
 ): LayoutResult {
   const bodyTop = opts?.bodyTop ?? geom.BODY_TOP;
+  const bodyBottomPad = opts?.bodyBottomPad ?? 0;
   const maxW = geom.W - geom.MARGIN_X * 2;
-  const availH = geom.BODY_BOTTOM - bodyTop;
+  const availH = geom.BODY_BOTTOM - bodyTop - bodyBottomPad;
   const sizes = geom.SIZES;
 
   let chosen = sizes[sizes.length - 1];
@@ -259,7 +260,7 @@ function layoutCard(
   }
   // 垂直居中（略微偏上，贴近参考图）；钳制底部不越界
   const availTop = bodyTop + Math.max(0, Math.round((availH - layout.totalH) / 2.4));
-  const blockTop = Math.max(bodyTop, Math.min(availTop, geom.BODY_BOTTOM - layout.totalH));
+  const blockTop = Math.max(bodyTop, Math.min(availTop, geom.BODY_BOTTOM - bodyBottomPad - layout.totalH));
 
   // 分配 x / top（仅在跨越段落边界时空加段距）
   const lines: RenderLine[] = [];
@@ -318,7 +319,17 @@ export function buildOverlaySvg(opts: CardTextOptions): Buffer {
   const { W, H, MARGIN_X } = geom;
   const bodyTop = showDate ? geom.BODY_TOP : geom.BODY_TOP_DATELESS;
   const paras = parseContent(content);
-  const layout = layoutCard(paras, geom, { bodyTop });
+  // 首尾空行（作者刻意留的呼吸空隙）：在布局里各占一行高的空段，
+  // 存储保真 + 卡片合成时顶部下移 / 底部收短，视觉上重现这段留白
+  const c = content.replace(/\r/g, '');
+  const LH = 1.78; // 与 layoutParagraphs 行高系数一致，用于估算首尾空行占位
+  const baseFs = geom.SIZES[0];
+  const leadingGap = /^\n/.test(c) ? Math.round(baseFs * LH) : 0;
+  const trailingGap = /\n$/.test(c) ? Math.round(baseFs * LH) : 0;
+  const layout = layoutCard(paras, geom, {
+    bodyTop: bodyTop + leadingGap,
+    bodyBottomPad: trailingGap,
+  });
   const { text: tc, hlBg, hlText } = palette;
   const fs = layout.fontSize;
   const spacing = Math.round(fs * 0.1);

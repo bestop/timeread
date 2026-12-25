@@ -35,10 +35,17 @@ export function parseLine(line: string): Segment[] {
   return segs.filter((s) => s.text.length > 0);
 }
 
-/** 整篇内容 → 段落（每段为 segment 数组），按 \n 或连续换行分段 */
+/** 整篇内容 → 段落（每段为 segment 数组），按 \n 或连续换行分段；
+ *  首尾的连续空行是作者刻意留的呼吸空隙，显式跳过但保留在原文中 */
 export function parseContent(content: string): Segment[][] {
   const rawParas = content.replace(/\r/g, '').split(/\n+/).map((s) => s.trim()).filter(Boolean);
-  return rawParas.map(parseLine);
+  const paras = rawParas.map(parseLine);
+  const stub: Segment[] = [];
+  const out: Segment[][] = [];
+  if (/^\n/.test(content)) out.push(stub); // 顶部空行
+  out.push(...paras);
+  if (/\n$/.test(content)) out.push(stub); // 底部空行
+  return out;
 }
 
 /** 统计正文纯文字长度（去除标记符） */

@@ -30,6 +30,12 @@ function imageResponse(buf: Buffer, cacheControl: string) {
   });
 }
 
+/** 保存前保守规范化：去除首尾空白字符（空格/制表符），保留换行——
+ *  作者刻意留的首尾空行属于排版语义，不属多余空白 */
+function normalizeContent(raw: string): string {
+  return raw.replace(/^[ \t]+/, '').replace(/[ \t]+$/, '');
+}
+
 function sanitizeLabel(name: string): string {
   const base = name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, ' ').trim();
   return base.slice(0, 24) || '自定义背景';
@@ -129,7 +135,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
   if (segs[0] === 'quotes' && segs.length === 1) {
     await ensureSeeded();
     const body = (await req.json().catch(() => ({}))) as { content?: string; footnote?: string; season?: string };
-    const content = (body.content ?? '').trim();
+    const content = normalizeContent(body.content ?? '');
     const footnote = (body.footnote ?? '').trim() || null;
     const season = parseSeason(body.season);
     if (!content) return json({ error: '正文不能为空' }, 400);
@@ -260,7 +266,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     await ensureSeeded();
     const id = segs[1];
     const body = (await req.json().catch(() => ({}))) as { content?: string; footnote?: string; season?: string };
-    const content = (body.content ?? '').trim();
+    const content = normalizeContent(body.content ?? '');
     const footnote = (body.footnote ?? '').trim() || null;
     if (!content) return json({ error: '正文不能为空' }, 400);
     if (plainLength(content) > 500) return json({ error: '正文过长（纯文字请控制在 500 字内）' }, 400);

@@ -1,7 +1,7 @@
 'use client';
 
 // 文字素材库：新增文案（带标记语法 + 实时预览）、列表管理、编辑、删除、选为今日
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -104,6 +104,15 @@ export function QuotesTab() {
       return res.json() as Promise<DailyInfoLite>;
     },
   });
+
+  // 今日之文自动置顶：置顶项排首位，其余保持服务端顺序（创建时间倒序）；
+  // daily 变化（选为今日 / 再取一签 / 失效刷新）时即时重排
+  const sortedItems = useMemo(() => {
+    if (!items) return items;
+    const pinnedId = daily?.quoteId;
+    if (!pinnedId || !items.some((it) => it.id === pinnedId)) return items;
+    return [items.find((it) => it.id === pinnedId)!, ...items.filter((it) => it.id !== pinnedId)];
+  }, [items, daily]);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['quotes'] });
@@ -289,7 +298,7 @@ export function QuotesTab() {
             </p>
           ) : (
             <div className="pretty-scroll max-h-[620px] overflow-y-auto pr-1.5">
-              {items.map((it, idx) => (
+              {(sortedItems ?? []).map((it, idx) => (
                 <div
                   key={it.id}
                   className={`group py-5 ${idx > 0 ? 'border-t border-[var(--hairline-soft)]' : ''}`}
@@ -324,7 +333,10 @@ export function QuotesTab() {
                     </div>
                     <div className="flex items-center gap-0.5 sm:gap-1">
                       {daily?.quoteId === it.id ? (
-                        <span className="inline-flex items-center gap-1.5 px-1.5 text-[11px] tracking-[0.16em] text-[var(--accent)]">
+                        <span
+                          className="inline-flex items-center gap-1.5 px-1.5 text-[11px] tracking-[0.16em] text-[var(--accent)]"
+                          title="今日之文，已自动置顶"
+                        >
                           <Check className="h-3 w-3" strokeWidth={2.4} />
                           今日在用
                         </span>

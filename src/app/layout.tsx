@@ -4,7 +4,7 @@ import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 
 const serifSC = localFont({
-  src: "./fonts/NotoSerifSC-SemiBold.ttf",
+  src: "./fonts/NotoSerifSC-SemiBold-subset.woff2",
   weight: "600",
   variable: "--font-serif-sc",
   display: "swap",

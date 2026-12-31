@@ -43,6 +43,14 @@ export const BG_SPECS: BgSpec[] = [
   { name: '素笺淡绿', base: '#F1F4EB', blobs: ['#8FBF9C', '#C2DCC9', '#FFFFFF', '#A8CDB4'], kind: 'blobs', palette: 'pine' },
   { name: '云影灰白', base: '#E9EBEE', blobs: ['#CBD1D8', '#B4BCC6', '#F2F4F6', '#D8DDE3'], kind: 'blobs', palette: 'ink' },
   { name: '暖沙杏色', base: '#F0E5D8', blobs: ['#E2C9B2', '#D9BBA9', '#F6EFE5', '#D2A98E'], kind: 'marble', palette: 'walnut' },
+  { name: '晨雾黛蓝', base: '#DCE6EE', blobs: ['#A9BFD3', '#C7D6E2', '#8FA9BE', '#E8EFF4', '#B8C9D6'], kind: 'marble', palette: 'azure' },
+  { name: '晚霞橘粉', base: '#F6E3D3', blobs: ['#E8A87C', '#D98E73', '#F2C6A0', '#EFC3B8', '#E5B48F'], kind: 'blobs', palette: 'terra' },
+  { name: '竹影青瓷', base: '#E4EFE6', blobs: ['#A9CBB2', '#CBE0D0', '#8FB89C', '#EFF6EE'], kind: 'streaks', palette: 'pine' },
+  { name: '雪夜墨蓝', base: '#232B3A', blobs: ['#33415C', '#46587A', '#2B3648', '#5A6E8F'], kind: 'blobs', palette: 'moon' },
+  { name: '海盐青蓝', base: '#D9ECEC', blobs: ['#A8D2D4', '#C4E4E2', '#8FBFC6', '#EAF4F2'], kind: 'streaks', palette: 'azure' },
+  { name: '秋枫赭黄', base: '#F3E8D2', blobs: ['#D9A05B', '#C47F42', '#E8C88F', '#B96A44', '#EFE0C2'], kind: 'marble', palette: 'terra' },
+  { name: '樱粉云朵', base: '#F7E8EC', blobs: ['#EFC3D0', '#E5A9BC', '#F9EFF2', '#DFC7D8'], kind: 'blobs', palette: 'walnut' },
+  { name: '宣纸赭石', base: '#F2EDE3', blobs: ['#CBB99B', '#B49B78', '#E6DCC8', '#A68F6D'], kind: 'marble', palette: 'ink' },
 ];
 
 async function grainBuffer(w: number, h: number, alpha: number): Promise<Buffer> {
@@ -386,6 +394,86 @@ const INITIAL_QUOTES: { content: string; footnote?: string; season?: Season | nu
   {
     content: "没有人能替你过日子：饭要自己吃，路要自己走，觉要自己睡。\n\n别人的建议听听就好，【人生是你自己的】；冷暖自知，甘苦自尝。\n\n~~心里安稳~~，比什么都强。",
     footnote: "Nothing can bring you peace but yourself.",
+  },
+  // ---- 2026-12-31 新增素材包：四季各 3 条（补季节池）+ 通用 8 条 ----
+  {
+    content: "一场春雨过后，泥土有了香气，枝头冒出新芽。\n\n万物都在悄悄用力，你也别辜负这股劲：【想做的事，现在就开始】。\n\n春天不等人，~~好在它年年都来~~。",
+    footnote: "There is no time like Spring, when life's alive in everything.",
+    season: 'spring',
+  },
+  {
+    content: "风筝飞得高，不是因为它多有力气，是它懂得借风。\n\n人也一样：顺势而为不是偷懒，是【知道力气该往哪里使】。\n\n逆风时站稳，顺风时~~放手去飞~~。",
+    season: 'spring',
+  },
+  {
+    content: "春天播下的种子，不会第二天就开花。\n\n有些努力要等一个季节才看得见，【急不得，也停不得】。\n\n你只管浇水，~~花有花的时间~~。",
+    season: 'spring',
+  },
+  {
+    content: "夏天的雨说来就来，噼里啪啦一场，雨停了天更蓝。\n\n情绪也该这样：痛快淋一场，【哭完就放晴】。\n\n别把乌云存着，~~存久了会发霉~~。",
+    footnote: "Shall I compare thee to a summer's day?",
+    season: 'summer',
+  },
+  {
+    content: "荷叶托着水珠，风一吹，滚来滚去就是不散。\n\n心里有定力的人也这样：外界再晃，【自己不乱】。\n\n~~稳住~~，是一种本事。",
+    season: 'summer',
+  },
+  {
+    content: "夏夜的街边摊，烟火气里全是认真生活的人。\n\n一串烧烤、一杯冰饮、一句“老板，老样子”——【日子就是这样热起来的】。\n\n~~人间值得~~，多半在这样的夜里。",
+    season: 'summer',
+  },
+  {
+    content: "柿子红了，挂在枝头，像一盏盏小灯笼。\n\n所有的等待都有回音：春天许的愿，【秋天来兑现】。\n\n~~慢慢熟~~，才甜。",
+    footnote: "Fall, leaves, fall; die, flowers, away.",
+    season: 'autumn',
+  },
+  {
+    content: "秋天适合登高：站得高一点，看得远一点，心里的事就小一点。\n\n很多烦恼不是无解，是【离得太近】。\n\n退后一步，~~天地宽了~~。",
+    season: 'autumn',
+  },
+  {
+    content: "把去年的毛衣翻出来，抖一抖，还是软的，还是暖的。\n\n旧物有旧物的好：【陪过你的，都算数】。\n\n~~惜物的人~~，日子不会太差。",
+    season: 'autumn',
+  },
+  {
+    content: "冬天夜长，正好围炉夜话：说说这一年，听听身边人。\n\n话不在多，【在有人听】；夜不在长，在心里亮。\n\n~~炉火边的话~~，最暖。",
+    footnote: "In the bleak mid-winter, frosty wind made moan.",
+    season: 'winter',
+  },
+  {
+    content: "冰面再滑，慢慢走也能过河；越慌，越容易摔。\n\n难走的路都一样：【一步一步，稳稳地来】。\n\n~~慢~~，有时候是最快的办法。",
+    season: 'winter',
+  },
+  {
+    content: "年末大扫除，扫掉的不只是灰，还有一年的旧情绪。\n\n该扔的扔，该留的留，【给新年腾个地方】。\n\n~~清清爽爽~~，迎接下一程。",
+    season: 'winter',
+  },
+  {
+    content: "清晨的第一杯水，是给身体的问候，也是给自己的信号：新的一天，开始了。\n\n昨天再难，也已经是昨天；【今天有今天的活法】。\n\n~~先喝水~~，再出发。",
+    footnote: "Write it on your heart that every day is the best day in the year.",
+  },
+  {
+    content: "给自己做一顿饭，不必丰盛，热乎就行。\n\n洗菜、切菜、下锅——【照顾自己，是最实在的浪漫】。\n\n~~好好吃饭~~，就是好好生活。",
+  },
+  {
+    content: "东西坏了先别扔，修一修，还能陪你很久。\n\n关系也是：有点小毛病，【修一修再用】，比换新的更长情。\n\n~~惜物惜人~~，都是修行。",
+  },
+  {
+    content: "有些话当面说不出口，就写下来吧。\n\n一封信、一张卡片、一条长长的消息——【慢下来的心意，最动人】。\n\n~~写给在乎的人~~，趁还来得及。",
+  },
+  {
+    content: "想不通的时候，就去散步：脚步动起来，脑子就松开了。\n\n很多答案不是想出来的，是【走出来的】。\n\n~~走一走~~，路就宽了。",
+    footnote: "The impediment to action advances action.",
+  },
+  {
+    content: "给爸妈打个电话吧，不必有什么事，听听声音就好。\n\n他们要的从来不多：【知道你好好的】，就够了。\n\n~~常联系~~，别等有空。",
+  },
+  {
+    content: "学新东西的时候，笨拙是必经之路。\n\n谁不是从不会到会：【丢脸的次数，就是进步的次数】。\n\n~~先开始~~，再慢慢变好。",
+  },
+  {
+    content: "日子过简单一点：少一点比较，多一点知足；少一点欲望，多一点安稳。\n\n【简单不是将就】，是想清楚了之后的选择。\n\n~~心宽了~~，路就顺了。",
+    footnote: "Simplify, simplify.",
   },
 ];
 

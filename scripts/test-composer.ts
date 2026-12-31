@@ -1,4 +1,16 @@
-/* 离线测试日签合成引擎：渲染一张样卡到 scripts/test-card.jpg 供目测校准 */
+/*
+ * 离线测试日签合成引擎（手动目测工具，无自动断言）。
+ *
+ * 运行方式（仓库根目录，需先 bun install）：
+ *   bun run scripts/test-composer.ts
+ *
+ * 输出图片（均在 scripts/ 目录下，已被 .gitignore 忽略）：
+ *   test-bg.jpg      程序生成的水彩背景
+ *   test-card-1.jpg  常规文案 + 高亮/下划线
+ *   test-card-2.jpg  长文案自动缩字号 + 英文注脚
+ *   test-card-3.jpg  无背景 + 中英数字混排
+ * 打开图片靠目测校准排版（字号、避头尾、注脚位置）。
+ */
 import { composeCard } from '../src/lib/card-composer';
 import { generateWatercolorBg, BG_SPECS } from '../src/lib/seed';
 import fs from 'fs';

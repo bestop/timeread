@@ -1,78 +1,89 @@
 #!/bin/bash
-# timeread 端到端验证：冷启动种子 → API 冒烟 → agent-browser UI 自检
-cd /home/z/my-project
-SHOTS=/home/z/my-project/scripts/verify-shots
-mkdir -p "$SHOTS"
+# timeread 冒烟验证（安全版）：临时隔离数据库 → 起 dev server → 断言核心接口 200 → 清理。
+#
+# 用法：
+#   bash scripts/verify-e2e.sh            # 默认端口 3100
+#   PORT=3200 bash scripts/verify-e2e.sh  # 自定义端口（避开已占用的端口）
+#
+# 前置条件：
+#   - 已在仓库根目录执行过 bun install（postinstall 会 prisma generate；
+#     首次 generate 需联网下载 Prisma 引擎，离线环境请先在有网时装好依赖）。
+#   - 本机有 curl。
+#
+# 安全说明：数据库指向 mktemp 临时目录，与仓库内 db/ 完全隔离；
+# 不 pkill、不删除任何仓库文件；结束时只 kill 本脚本启动的进程并删临时目录。
+set -u
 
-pkill -f "next dev" 2>/dev/null
-sleep 1
-rm -f db/custom.db db/custom.db-journal
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT" || exit 1
 
-echo "===== 1. 启动 dev server ====="
-setsid nohup bun run dev >/dev/null 2>&1 </dev/null &
+PORT="${PORT:-3100}"
+BASE="http://localhost:${PORT}"
+TMPDIR_E2E="$(mktemp -d)"
+LOG="${TMPDIR_E2E}/dev.log"
+SERVER_PID=""
+
+cleanup() {
+  if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+    kill "$SERVER_PID" 2>/dev/null
+    wait "$SERVER_PID" 2>/dev/null
+  fi
+  rm -rf "$TMPDIR_E2E"
+}
+trap cleanup EXIT INT TERM
+
+if [ ! -x "node_modules/.bin/next" ]; then
+  echo "FAIL: 未找到 node_modules/.bin/next，请先在仓库根目录执行 bun install" >&2
+  exit 1
+fi
+
+echo "===== 1. 启动 dev server（端口 ${PORT}，临时数据库 ${TMPDIR_E2E}）====="
+# 隔离环境：SQLite 指向临时目录；不继承生产相关变量，避免误连线上库
+env -u POSTGRES_PRISMA_URL -u VERCEL -u ADMIN_TOKEN \
+  DATABASE_URL="file:${TMPDIR_E2E}/e2e.db" \
+  ./node_modules/.bin/next dev -p "$PORT" >"$LOG" 2>&1 &
+SERVER_PID=$!
+
 UP=0
-for i in $(seq 1 60); do
-  if curl -s -m 2 -o /dev/null http://localhost:3000/; then UP=1; break; fi
+for _ in $(seq 1 60); do
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "FAIL: dev server 进程已退出，日志尾部：" >&2
+    tail -20 "$LOG" >&2
+    exit 1
+  fi
+  if curl -s -m 2 -o /dev/null "${BASE}/"; then UP=1; break; fi
   sleep 1
 done
-[ "$UP" = "1" ] && echo "server UP" || { echo "server FAILED"; exit 1; }
+if [ "$UP" != "1" ]; then
+  echo "FAIL: dev server 60s 内未就绪，日志尾部：" >&2
+  tail -20 "$LOG" >&2
+  exit 1
+fi
+echo "server UP"
 
-echo "===== 2. API 冒烟 ====="
-echo "--- 冷启动种子（quotes 触发 ensureSeeded）---"
-curl -s -o /dev/null -w "quotes -> %{http_code} (%{time_total}s)\n" http://localhost:3000/api/quotes
-echo "--- 背景列表 ---"
-curl -s http://localhost:3000/api/backgrounds | python3 -c "import sys,json;d=json.load(sys.stdin);print('bg count:',len(d['items']),'| first:',d['items'][0]['label'],d['items'][0]['id'])"
-echo "--- 背景图片流（读库）---"
-curl -s -o /dev/null -w "bg image -> %{http_code} (%{size_download}B)\n" http://localhost:3000/api/backgrounds/preset-bg-1/image
-echo "--- 上传 1 张（入库）---"
-UPID=$(curl -s -X POST -F "files=@storage/bg/preset_0_1791344466519.jpg" http://localhost:3000/api/backgrounds | python3 -c "import sys,json;d=json.load(sys.stdin);print(d['created'][0]['id'] if d.get('created') else 'FAIL')")
-echo "uploaded id: $UPID"
-curl -s -o /dev/null -w "uploaded image stream -> %{http_code} (%{size_download}B)\n" "http://localhost:3000/api/backgrounds/$UPID/image"
-echo "--- 当日日签首次合成 ---"
-curl -s -o /dev/null -w "card-image -> %{http_code} (%{size_download}B, %{time_total}s)\n" "http://localhost:3000/api/card-image"
-echo "--- 二次访问（读库直出）---"
-curl -s -o /dev/null -w "card-image -> %{http_code} (%{time_total}s)\n" "http://localhost:3000/api/card-image"
-echo "--- 换一换 ---"
-curl -s -X POST http://localhost:3000/api/daily/regenerate -H 'Content-Type: application/json' -d '{}' | python3 -c "import sys,json;d=json.load(sys.stdin);print('variant:',d['variant'],'| bg:',d['backgroundLabel'])"
-echo "--- 往期 ---"
-curl -s http://localhost:3000/api/daily/history | python3 -c "import sys,json;print('history items:',len(json.load(sys.stdin)['items']))"
+echo "===== 2. API 冒烟断言 ====="
+FAIL=0
+assert_200() {
+  local path="$1"
+  local code
+  code="$(curl -s -m 30 -o /dev/null -w '%{http_code}' "${BASE}${path}")"
+  if [ "$code" = "200" ]; then
+    echo "OK   ${path} -> 200"
+  else
+    echo "FAIL ${path} -> ${code}（期望 200）" >&2
+    FAIL=1
+  fi
+}
 
-echo "===== 3. agent-browser UI 自检 ====="
-which agent-browser >/dev/null 2>&1 || { echo "agent-browser NOT installed"; exit 1; }
-agent-browser open http://localhost:3000/ 2>&1 | tail -1
-agent-browser wait --load networkidle 2>&1 | tail -1
-sleep 2
-agent-browser screenshot "$SHOTS/01-today-desktop.png" 2>&1 | tail -1
-echo "--- 今日页快照（前 25 行）---"
-agent-browser snapshot -i 2>&1 | head -25
-echo "--- 切到背景库 ---"
-agent-browser find text "背景库" click 2>&1 | tail -1
-sleep 2
-agent-browser screenshot "$SHOTS/02-backgrounds.png" 2>&1 | tail -1
-echo "--- 切到文字库 ---"
-agent-browser find text "文字库" click 2>&1 | tail -1
-sleep 1.5
-echo "--- 通过 UI 新增文案 ---"
-agent-browser find label "正文" fill "风起于青萍之末，浪成于微澜之间。【慢慢走】，欣赏啊。~~山高路远~~，看世界，也找自己。" 2>&1 | tail -1
-agent-browser find text "存入文字库" click 2>&1 | tail -1
-sleep 2
-agent-browser screenshot "$SHOTS/03-quotes-added.png" 2>&1 | tail -1
-echo "--- 切到往期 ---"
-agent-browser find text "往期回顾" click 2>&1 | tail -1
-sleep 2
-agent-browser screenshot "$SHOTS/04-history.png" 2>&1 | tail -1
-echo "--- 移动端 390x844 今日页 ---"
-agent-browser set viewport 390 844 2>&1 | tail -1
-agent-browser find text "今日日签" click 2>&1 | tail -1
-sleep 2
-agent-browser screenshot "$SHOTS/05-today-mobile.png" 2>&1 | tail -1
-echo "--- console 与页面错误 ---"
-echo "CONSOLE:"; agent-browser console 2>&1 | grep -v "^\[" | head -8
-echo "ERRORS:"; agent-browser errors 2>&1 | head -8
-agent-browser close 2>&1 | tail -1
+# quotes 首访触发冷启动播种；daily 触发当日日签合成落库
+assert_200 "/api/quotes"
+assert_200 "/api/daily"
+assert_200 "/api/backgrounds"
 
-echo "===== 4. 清理测试数据 ====="
-curl -s -X DELETE "http://localhost:3000/api/backgrounds/$UPID" | head -c 60; echo
-QID=$(curl -s http://localhost:3000/api/quotes | python3 -c "import sys,json;d=json.load(sys.stdin);items=[i for i in d['items'] if '青萍之末' in i['content']];print(items[0]['id'] if items else '')")
-[ -n "$QID" ] && curl -s -X DELETE "http://localhost:3000/api/quotes/$QID" | head -c 40 && echo
-echo "DONE"
+if [ "$FAIL" != "0" ]; then
+  echo "冒烟失败，dev 日志尾部：" >&2
+  tail -20 "$LOG" >&2
+  exit 1
+fi
+
+echo "DONE: 冒烟通过"

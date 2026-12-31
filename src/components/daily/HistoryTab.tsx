@@ -26,7 +26,7 @@ interface HistoryItem {
 export function HistoryTab() {
   const [active, setActive] = useState<HistoryItem | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['history'],
     queryFn: async () => {
       const res = await fetch('/api/daily/history', { cache: 'no-store' });
@@ -59,7 +59,22 @@ export function HistoryTab() {
       </p>
 
       <div className="mt-8">
-        {isLoading || items === null ? (
+        {isError && items === null ? (
+          <div className="border border-dashed border-[var(--hairline)] bg-white/30 px-8 py-16 text-center">
+            <p className="font-serif-sc text-[15px] tracking-[0.2em] text-[var(--ink-soft)]">
+              往期未能取到
+            </p>
+            <p className="mt-2.5 text-[13px] leading-relaxed text-[var(--ink-faint)]">
+              许是网络一时不通，稍候再试。
+            </p>
+            <button
+              onClick={() => refetch()}
+              className="mx-auto mt-6 flex h-9 items-center rounded-[2px] border border-[var(--hairline)] px-5 text-[13px] tracking-[0.2em] text-[var(--ink)] transition-all duration-300 hover:border-[var(--ink-faint)] hover:bg-white/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ink)]/60 active:scale-[0.98]"
+            >
+              重试
+            </button>
+          </div>
+        ) : isLoading || items === null ? (
           <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5">
             {Array.from({ length: 5 }).map((_, i) => (
               <Skeleton key={i} className="aspect-[3/4] rounded-[2px]" />
@@ -96,7 +111,7 @@ export function HistoryTab() {
                   >
                     <div className="card-shadow-soft relative aspect-[3/4] w-full overflow-hidden rounded-[2px] bg-[var(--paper-deep)]">
                       <Image
-                        src={it.imageUrl}
+                        src={`${it.imageUrl}&w=480`}
                         alt={`日签 ${friendlyDate(it.date)}`}
                         fill
                         sizes="(max-width: 640px) 45vw, 18vw"

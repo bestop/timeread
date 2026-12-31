@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { friendlyDate, chineseDate, numericDate } from '@/lib/date-utils';
 import { FormattedQuote } from './FormattedQuote';
 import { PALETTES } from '@/lib/palettes';
+import { adminFetch, apiErrorMessage } from '@/lib/api-client';
 
 interface DailyInfo {
   date: string;
@@ -22,6 +23,8 @@ interface DailyInfo {
   quoteFootnote: string | null;
   showDate: boolean;
   imageUrl: string;
+  quoteCount?: number;
+  backgroundCount?: number;
 }
 
 async function fetchDaily(): Promise<DailyInfo> {
@@ -36,42 +39,61 @@ export function TodayTab({ bgCount, quoteCount }: { bgCount: number; quoteCount:
   // 卡片版本：classic = 日签版 3:4；square = 分享版 1:1（微信/朋友圈比例，带篆书印章落款）
   const [fmt, setFmt] = useState<'classic' | 'square'>('classic');
 
-  const { data: info, isLoading } = useQuery({
+  const { data: info, isLoading, isError, refetch } = useQuery({
     queryKey: ['daily'],
     queryFn: fetchDaily,
   });
 
   const regenerate = useMutation({
     mutationFn: async () => {
-      const res = await fetch('/api/daily/regenerate', { method: 'POST' });
-      if (!res.ok) throw new Error('换一换失败');
+      const res = await adminFetch('/api/daily/regenerate', { method: 'POST' });
+      if (!res.ok) throw new Error(await apiErrorMessage(res, '换一换失败'));
       return res.json() as Promise<DailyInfo>;
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(['daily'], data);
+      // 合并写入，保留旧数据中的素材计数（写接口响应未必带计数）
+      queryClient.setQueryData<DailyInfo>(['daily'], (old) =>
+        old
+          ? {
+              ...old,
+              ...data,
+              quoteCount: data.quoteCount ?? old.quoteCount,
+              backgroundCount: data.backgroundCount ?? old.backgroundCount,
+            }
+          : data,
+      );
       setImgLoaded(false);
       toast.success('已为你换了一组新组合');
     },
-    onError: () => toast.error('换一换失败，请重试'),
+    onError: (e) => toast.error(e instanceof Error ? e.message : '换一换失败，请重试'),
   });
 
   // 日期显隐：可选显示项（默认显示，去掉勾选后日签图不绘制日期角标）
   const setVisibility = useMutation({
     mutationFn: async (showDate: boolean) => {
-      const res = await fetch('/api/daily/date-visibility', {
+      const res = await adminFetch('/api/daily/date-visibility', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ showDate }),
       });
-      if (!res.ok) throw new Error('设置失败');
+      if (!res.ok) throw new Error(await apiErrorMessage(res, '设置失败'));
       return res.json() as Promise<DailyInfo>;
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(['daily'], data);
+      queryClient.setQueryData<DailyInfo>(['daily'], (old) =>
+        old
+          ? {
+              ...old,
+              ...data,
+              quoteCount: data.quoteCount ?? old.quoteCount,
+              backgroundCount: data.backgroundCount ?? old.backgroundCount,
+            }
+          : data,
+      );
       setImgLoaded(false);
       toast.success(data.showDate ? '已恢复图上日期' : '已隐藏图上日期');
     },
-    onError: () => toast.error('设置失败，请重试'),
+    onError: (e) => toast.error(e instanceof Error ? e.message : '设置失败，请重试'),
   });
 
   const paletteLabel =
@@ -80,7 +102,12 @@ export function TodayTab({ bgCount, quoteCount }: { bgCount: number; quoteCount:
       : '自动取色';
 
   const shareUrl = info ? `${info.imageUrl}&f=square` : null;
-  const previewUrl = info ? (fmt === 'square' ? shareUrl : info.imageUrl) : null;
+  // 预览用 w=720 缩略版（显示宽约 420px，兼顾高清屏）；下载仍走原图 URL
+  const previewUrl = info
+    ? fmt === 'square'
+      ? `${shareUrl}&w=720`
+      : `${info.imageUrl}&w=720`
+    : null;
   const downloadName =
     fmt === 'square' ? `时光贴-分享-${info?.date ?? ''}.jpg` : `时光贴-${info?.date ?? ''}.jpg`;
   const switchFmt = (next: 'classic' | 'square') => {
@@ -99,7 +126,22 @@ export function TodayTab({ bgCount, quoteCount }: { bgCount: number; quoteCount:
               fmt === 'square' ? 'aspect-square' : 'aspect-[3/4]'
             }`}
           >
-            {isLoading || !info ? (
+            {isError && !info ? (
+              <div className="flex h-full flex-col items-center justify-center gap-4 px-8 text-center">
+                <p className="font-serif-sc text-[15px] tracking-[0.2em] text-[var(--ink-soft)]">
+                  今日之签未能取到
+                </p>
+                <p className="text-[13px] leading-relaxed text-[var(--ink-faint)]">
+                  许是网络一时不通，稍候再试。
+                </p>
+                <button
+                  onClick={() => refetch()}
+                  className="flex h-9 items-center rounded-[2px] border border-[var(--hairline)] px-5 text-[13px] tracking-[0.2em] text-[var(--ink)] transition-all duration-300 hover:border-[var(--ink-faint)] hover:bg-white/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ink)]/60 active:scale-[0.98]"
+                >
+                  重试
+                </button>
+              </div>
+            ) : isLoading || !info ? (
               <Skeleton className="h-full w-full rounded-none" />
             ) : (
               <>

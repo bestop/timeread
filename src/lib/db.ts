@@ -66,6 +66,9 @@ const PG_STATEMENTS = [
     "variant" INTEGER NOT NULL DEFAULT 0,
     "showDate" BOOLEAN NOT NULL DEFAULT true,
     "image" BYTEA,
+    "quoteContent" TEXT,
+    "quoteFootnote" TEXT,
+    "backgroundLabel" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -83,6 +86,10 @@ const PG_MIGRATIONS = [
   `ALTER TABLE "DailyCard" ADD COLUMN IF NOT EXISTS "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP`,
   // 文字季节标注（spring/summer/autumn/winter，空=不限）：当季优先抽签
   `ALTER TABLE "Quote" ADD COLUMN IF NOT EXISTS "season" TEXT`,
+  // 日签快照（往期冻结：合成时文案/注脚/背景名）
+  `ALTER TABLE "DailyCard" ADD COLUMN IF NOT EXISTS "quoteContent" TEXT`,
+  `ALTER TABLE "DailyCard" ADD COLUMN IF NOT EXISTS "quoteFootnote" TEXT`,
+  `ALTER TABLE "DailyCard" ADD COLUMN IF NOT EXISTS "backgroundLabel" TEXT`,
 ];
 
 const SQLITE_STATEMENTS = [
@@ -109,6 +116,9 @@ const SQLITE_STATEMENTS = [
     "variant" INTEGER NOT NULL DEFAULT 0,
     "showDate" BOOLEAN NOT NULL DEFAULT 1,
     "image" BLOB,
+    "quoteContent" TEXT,
+    "quoteFootnote" TEXT,
+    "backgroundLabel" TEXT,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`,
@@ -138,6 +148,12 @@ async function migrateSqliteColumns(): Promise<void> {
   if (!quoteCols.includes('season')) {
     await db.$executeRawUnsafe(`ALTER TABLE "Quote" ADD COLUMN "season" TEXT`);
   }
+  // 日签快照列（往期冻结）
+  for (const col of ['quoteContent', 'quoteFootnote', 'backgroundLabel']) {
+    if (!cols.includes(col)) {
+      await db.$executeRawUnsafe(`ALTER TABLE "DailyCard" ADD COLUMN "${col}" TEXT`);
+    }
+  }
 }
 
 let schemaReady: Promise<void> | null = null
@@ -151,7 +167,10 @@ export function ensureSchema(): Promise<void> {
       }
       if (IS_POSTGRES) {
         for (const sql of PG_MIGRATIONS) {
-          await db.$executeRawUnsafe(sql).catch(() => {});
+          await db.$executeRawUnsafe(sql).catch((e) => {
+            console.error('[ensureSchema] PG migration failed:', sql, e);
+            throw e; // 补列失败必须可见：否则后续查询持续 500 且无信号
+          });
         }
       } else {
         await migrateSqliteColumns();

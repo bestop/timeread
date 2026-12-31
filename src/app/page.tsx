@@ -3,14 +3,38 @@
 // 每日日签 · 主页面（单页四区：今日日签 / 背景库 / 文字库 / 往期回顾）
 // 风格：高级 · 优雅 · 克制 · 诗意 —— 纸墨色系、衬线排版、发丝线分隔、竖排标注
 // 服务端状态统一用 TanStack Query 管理
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import dynamic from 'next/dynamic';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Lock, LockOpen } from 'lucide-react';
+import { toast } from 'sonner';
 import { TodayTab } from '@/components/daily/TodayTab';
-import { BackgroundsTab } from '@/components/daily/BackgroundsTab';
-import { QuotesTab } from '@/components/daily/QuotesTab';
-import { HistoryTab } from '@/components/daily/HistoryTab';
+import { Skeleton } from '@/components/ui/skeleton';
 import { friendlyDate } from '@/lib/date-utils';
 import { sealCharForDate } from '@/lib/seal';
+import { getAdminToken, setAdminToken, clearAdminToken } from '@/lib/api-client';
+
+// 非首屏 Tab 懒加载：切过去时才拉 chunk，首屏只带 TodayTab
+function TabLoading() {
+  return (
+    <div className="space-y-6" aria-label="加载中">
+      <Skeleton className="h-8 w-40 rounded-none" />
+      <Skeleton className="h-64 w-full rounded-none" />
+    </div>
+  );
+}
+const BackgroundsTab = dynamic(
+  () => import('@/components/daily/BackgroundsTab').then((m) => m.BackgroundsTab),
+  { loading: TabLoading },
+);
+const QuotesTab = dynamic(
+  () => import('@/components/daily/QuotesTab').then((m) => m.QuotesTab),
+  { loading: TabLoading },
+);
+const HistoryTab = dynamic(
+  () => import('@/components/daily/HistoryTab').then((m) => m.HistoryTab),
+  { loading: TabLoading },
+);
 
 type TabKey = 'today' | 'backgrounds' | 'quotes' | 'history';
 
@@ -39,14 +63,41 @@ function todayCN() {
 function Shell() {
   const [tab, setTab] = useState<TabKey>('today');
   const queryClient = useQueryClient();
-  const { data: bgData } = useQuery({
-    queryKey: ['backgrounds'],
-    queryFn: () => fetchJson<{ items: unknown[] }>('/api/backgrounds'),
+  // 素材计数取自 /api/daily（与 TodayTab 共用 ['daily'] key 去重），
+  // 不再为两个数字拉全量列表；各 Tab mutation 后 invalidate ['daily'] 即刷新计数
+  const { data: dailyData } = useQuery({
+    queryKey: ['daily'],
+    queryFn: () =>
+      fetchJson<{ quoteCount?: number; backgroundCount?: number }>('/api/daily'),
   });
-  const { data: quoteData } = useQuery({
-    queryKey: ['quotes'],
-    queryFn: () => fetchJson<{ items: unknown[] }>('/api/quotes'),
-  });
+  // 口令存否是外部状态（localStorage）：useSyncExternalStore 读取，
+  // 同页 set/clear 经自定义事件通知、跨标签页经 storage 事件通知
+  const hasAdminToken = useSyncExternalStore(
+    (onChange) => {
+      window.addEventListener('storage', onChange);
+      window.addEventListener('timeread-admin-token', onChange);
+      return () => {
+        window.removeEventListener('storage', onChange);
+        window.removeEventListener('timeread-admin-token', onChange);
+      };
+    },
+    () => !!getAdminToken(),
+    () => false,
+  );
+
+  const toggleAdmin = () => {
+    // 以 localStorage 现值为准（口令也可能刚在某次写操作时经 prompt 存入）
+    if (getAdminToken()) {
+      clearAdminToken();
+      toast.success('已清除本机管理口令');
+      return;
+    }
+    const input = window.prompt('请输入管理口令（只需输入一次，本机记住）');
+    const token = input?.trim();
+    if (!token) return;
+    setAdminToken(token);
+    toast.success('管理口令已保存到本机');
+  };
   const [today, setToday] = useState(todayCN);
 
   // 跨零点自愈：页面长驻时每分钟核对一次日期，翻日后刷新头部日期并失效日签/往期缓存
@@ -91,14 +142,15 @@ function Shell() {
         </div>
         {/* 标签导航 */}
         <nav aria-label="主导航" className="mx-auto max-w-5xl px-5 sm:px-8">
-          <div className="no-scrollbar flex gap-5 overflow-x-auto sm:gap-9">
+          <div role="tablist" aria-label="内容分区" className="no-scrollbar flex gap-5 overflow-x-auto sm:gap-9">
             {TABS.map((t) => {
               const activeTab = tab === t.key;
               return (
                 <button
                   key={t.key}
+                  role="tab"
+                  aria-selected={activeTab}
                   onClick={() => setTab(t.key)}
-                  aria-current={activeTab ? 'page' : undefined}
                   className={`relative shrink-0 rounded-[2px] pb-3 pt-1.5 text-[13px] transition-colors duration-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ink)]/60 sm:text-sm ${
                     activeTab ? 'text-[var(--ink)]' : 'text-[var(--ink-faint)] hover:text-[var(--ink-soft)]'
                   }`}
@@ -131,7 +183,10 @@ function Shell() {
       <main className="mx-auto w-full max-w-5xl flex-1 px-5 py-8 sm:px-8 sm:py-14">
         <div key={tab} className="animate-in fade-in slide-in-from-bottom-3 duration-500">
           {tab === 'today' && (
-            <TodayTab bgCount={bgData?.items?.length ?? 0} quoteCount={quoteData?.items?.length ?? 0} />
+            <TodayTab
+              bgCount={dailyData?.backgroundCount ?? 0}
+              quoteCount={dailyData?.quoteCount ?? 0}
+            />
           )}
           {tab === 'backgrounds' && <BackgroundsTab />}
           {tab === 'quotes' && <QuotesTab />}
@@ -148,6 +203,20 @@ function Shell() {
             日日是好日
           </p>
           <p className="eyebrow">TimeTap · A Daily Card of Words &amp; Scenes</p>
+          <button
+            type="button"
+            onClick={toggleAdmin}
+            aria-label={hasAdminToken ? '管理口令已保存，点击清除' : '输入管理口令'}
+            title={hasAdminToken ? '管理口令已保存到本机，点击清除' : '输入管理口令后可增删素材'}
+            className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-[2px] px-2 text-[11px] tracking-[0.28em] text-[var(--ink-faint)] transition-colors duration-300 hover:text-[var(--ink-soft)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ink)]/60"
+          >
+            {hasAdminToken ? (
+              <LockOpen className="h-3 w-3" strokeWidth={1.6} aria-hidden />
+            ) : (
+              <Lock className="h-3 w-3" strokeWidth={1.6} aria-hidden />
+            )}
+            管理
+          </button>
         </div>
       </footer>
     </div>
@@ -159,7 +228,7 @@ export default function Home() {
     () =>
       new QueryClient({
         defaultOptions: {
-          queries: { staleTime: 15_000, refetchOnWindowFocus: false, retry: 1 },
+          queries: { staleTime: 60_000, refetchOnWindowFocus: false, retry: 1 },
         },
       }),
   );

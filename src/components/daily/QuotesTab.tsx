@@ -30,6 +30,7 @@ import { toast } from 'sonner';
 import { FormattedQuote } from './FormattedQuote';
 import { plainLength } from '@/lib/text-parser';
 import { SEASON_OPTIONS, SEASON_LABELS, currentSeason, type Season } from '@/lib/season';
+import { adminFetch, apiErrorMessage } from '@/lib/api-client';
 
 interface QuoteItem {
   id: string;
@@ -43,6 +44,8 @@ interface DailyInfoLite {
   date: string;
   backgroundId: string | null;
   quoteId: string | null;
+  quoteCount?: number;
+  backgroundCount?: number;
   [key: string]: unknown;
 }
 
@@ -85,7 +88,7 @@ export function QuotesTab() {
   const [editFootnote, setEditFootnote] = useState('');
   const [editSeason, setEditSeason] = useState<'' | Season>('');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['quotes'],
     queryFn: async () => {
       const res = await fetch('/api/quotes', { cache: 'no-store' });
@@ -121,12 +124,12 @@ export function QuotesTab() {
 
   const createQuote = useMutation({
     mutationFn: async () => {
-      const res = await fetch('/api/quotes', {
+      const res = await adminFetch('/api/quotes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content, footnote, season: season || null }),
       });
-      const resData = await res.json();
+      const resData = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(resData.error || '保存失败');
       return resData;
     },
@@ -142,26 +145,26 @@ export function QuotesTab() {
 
   const removeQuote = useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch(`/api/quotes/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('删除失败');
+      const res = await adminFetch(`/api/quotes/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(await apiErrorMessage(res, '删除失败'));
     },
     onSuccess: () => {
       toast.success('文字已删除');
       refresh();
     },
-    onError: () => toast.error('删除失败'),
+    onError: (e) => toast.error(e instanceof Error ? e.message : '删除失败'),
   });
 
   // 编辑保存：正文与英文注脚；若今日日签正用此文案，服务端会自动重合成
   const updateQuote = useMutation({
     mutationFn: async () => {
       if (!editing) throw new Error('未选中文案');
-      const res = await fetch(`/api/quotes/${editing.id}`, {
+      const res = await adminFetch(`/api/quotes/${editing.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: editContent, footnote: editFootnote, season: editSeason || null }),
       });
-      const resData = await res.json();
+      const resData = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(resData.error || '保存失败');
       return resData;
     },
@@ -176,19 +179,30 @@ export function QuotesTab() {
   // 选为今日：指定该文案作为今日日签文字（当日有效，换一换恢复随机）
   const pinQuote = useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch('/api/daily/select', {
+      const res = await adminFetch('/api/daily/select', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'quote', id }),
       });
-      if (!res.ok) throw new Error('设置失败');
+      if (!res.ok) throw new Error(await apiErrorMessage(res, '设置失败'));
       return res.json() as Promise<DailyInfoLite>;
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(['daily'], data);
+      // 合并写入保留素材计数，并失效 ['daily'] 让计数与今日信息重新对齐
+      queryClient.setQueryData<DailyInfoLite>(['daily'], (old) =>
+        old
+          ? {
+              ...old,
+              ...data,
+              quoteCount: data.quoteCount ?? old.quoteCount,
+              backgroundCount: data.backgroundCount ?? old.backgroundCount,
+            }
+          : data,
+      );
+      queryClient.invalidateQueries({ queryKey: ['daily'] });
       toast.success('已选为今日之文');
     },
-    onError: () => toast.error('设置失败，请重试'),
+    onError: (e) => toast.error(e instanceof Error ? e.message : '设置失败，请重试'),
   });
 
   const openEdit = (it: QuoteItem) => {
@@ -286,7 +300,22 @@ export function QuotesTab() {
               {items ? `${items.length} 条` : ''}
             </span>
           </div>
-          {isLoading || items === null ? (
+          {isError && items === null ? (
+            <div className="mt-5 border border-dashed border-[var(--hairline)] bg-white/30 px-8 py-14 text-center">
+              <p className="font-serif-sc text-[15px] tracking-[0.2em] text-[var(--ink-soft)]">
+                文字库未能取到
+              </p>
+              <p className="mt-2.5 text-[13px] leading-relaxed text-[var(--ink-faint)]">
+                许是网络一时不通，稍候再试。
+              </p>
+              <button
+                onClick={() => refetch()}
+                className="mx-auto mt-6 flex h-9 items-center rounded-[2px] border border-[var(--hairline)] px-5 text-[13px] tracking-[0.2em] text-[var(--ink)] transition-all duration-300 hover:border-[var(--ink-faint)] hover:bg-white/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ink)]/60 active:scale-[0.98]"
+              >
+                重试
+              </button>
+            </div>
+          ) : isLoading || items === null ? (
             <div className="mt-5 space-y-6">
               {Array.from({ length: 3 }).map((_, i) => (
                 <Skeleton key={i} className="h-20 w-full rounded-none" />
@@ -345,7 +374,7 @@ export function QuotesTab() {
                           onClick={() => pinQuote.mutate(it.id)}
                           disabled={pinQuote.isPending}
                           aria-label="选为今日日签文字"
-                          className="inline-flex h-8 items-center gap-1.5 rounded-[2px] px-2 text-[11px] tracking-[0.16em] text-[var(--ink-faint)] transition-all duration-300 hover:bg-white/60 hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ink)]/60 active:scale-[0.97] disabled:opacity-40 sm:h-7"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-[2px] px-2 text-[11px] tracking-[0.16em] text-[var(--ink-faint)] transition-all duration-300 hover:bg-white/60 hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ink)]/60 active:scale-[0.97] disabled:opacity-40"
                         >
                           <CalendarCheck className="h-3.5 w-3.5" strokeWidth={1.6} />
                           选为今日
@@ -355,7 +384,7 @@ export function QuotesTab() {
                         variant="ghost"
                         size="icon"
                         aria-label="编辑文案"
-                        className="h-8 w-8 text-[var(--ink-faint)]/70 opacity-70 transition-opacity hover:bg-white/60 hover:text-[var(--ink)] focus-visible:opacity-100 sm:h-7 sm:w-7 sm:opacity-0 sm:group-hover:opacity-100"
+                        className="h-8 w-8 text-[var(--ink-faint)]/70 opacity-70 transition-opacity hover:bg-white/60 hover:text-[var(--ink)] focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                         onClick={() => openEdit(it)}
                       >
                         <SquarePen className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -364,7 +393,7 @@ export function QuotesTab() {
                         variant="ghost"
                         size="icon"
                         aria-label="删除文案"
-                        className="h-8 w-8 text-[var(--ink-faint)]/70 opacity-70 transition-opacity hover:bg-[#f3e9e4] hover:text-[#a8503a] focus-visible:opacity-100 sm:h-7 sm:w-7 sm:opacity-0 sm:group-hover:opacity-100"
+                        className="h-8 w-8 text-[var(--ink-faint)]/70 opacity-70 transition-opacity hover:bg-[#f3e9e4] hover:text-[#a8503a] focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                         onClick={() => setDeleteId(it.id)}
                       >
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />

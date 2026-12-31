@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="时光贴">
+  <!-- 朱砂印章：与站内印章同色（#a8503a 底 / #f8f1e8 字） -->
+  <rect x="2" y="2" width="60" height="60" rx="9" fill="#a8503a"/>
+  <rect x="6.5" y="6.5" width="51" height="51" rx="6" fill="none" stroke="#f8f1e8" stroke-opacity="0.45" stroke-width="1.5"/>
+  <text x="32" y="45" text-anchor="middle" font-family="'Noto Serif SC','Songti SC','STSong',serif" font-size="36" font-weight="600" fill="#f8f1e8">时</text>
+</svg>

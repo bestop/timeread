@@ -26,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Trash2, Loader2, CalendarCheck, Check, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { PALETTE_OPTIONS } from '@/lib/palettes';
+import { adminFetch, apiErrorMessage } from '@/lib/api-client';
 
 interface BgItem {
   id: string;
@@ -39,6 +40,8 @@ interface DailyInfoLite {
   date: string;
   backgroundId: string | null;
   quoteId: string | null;
+  quoteCount?: number;
+  backgroundCount?: number;
   [key: string]: unknown;
 }
 
@@ -80,7 +83,7 @@ export function BackgroundsTab() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['backgrounds'],
     queryFn: async () => {
       const res = await fetch('/api/backgrounds', { cache: 'no-store' });
@@ -120,13 +123,15 @@ export function BackgroundsTab() {
           const blob = await compressImage(f);
           const form = new FormData();
           form.append('files', blob, f.name);
-          const res = await fetch('/api/backgrounds', { method: 'POST', body: form });
-          const resData = await res.json();
+          const res = await adminFetch('/api/backgrounds', { method: 'POST', body: form });
+          const resData = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(resData.error || '上传失败');
           if (resData.created?.length) created.push(resData.created[0].label);
           if (resData.rejected?.length) rejected.push(...resData.rejected);
-        } catch {
-          rejected.push(f.name);
+        } catch (e) {
+          // 服务端明确拒绝（如口令未配置/限流）时把原因带进提示，而非只报文件名
+          const msg = e instanceof Error ? e.message : '';
+          rejected.push(msg && msg !== '上传失败' ? `${f.name}（${msg}）` : f.name);
         }
         setUploadDone(i + 1);
       }
@@ -143,48 +148,59 @@ export function BackgroundsTab() {
 
   const changePalette = useMutation({
     mutationFn: async ({ id, palette }: { id: string; palette: string }) => {
-      const res = await fetch(`/api/backgrounds/${id}`, {
+      const res = await adminFetch(`/api/backgrounds/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ palette }),
       });
-      if (!res.ok) throw new Error('配色更新失败');
+      if (!res.ok) throw new Error(await apiErrorMessage(res, '配色更新失败'));
     },
     onSuccess: () => {
       toast.success('配色已更，今日之签将随新色');
       refresh();
     },
-    onError: () => toast.error('配色更新失败'),
+    onError: (e) => toast.error(e instanceof Error ? e.message : '配色更新失败'),
   });
 
   const removeBg = useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch(`/api/backgrounds/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('删除失败');
+      const res = await adminFetch(`/api/backgrounds/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(await apiErrorMessage(res, '删除失败'));
     },
     onSuccess: () => {
       toast.success('已移出背景库');
       refresh();
     },
-    onError: () => toast.error('删除失败'),
+    onError: (e) => toast.error(e instanceof Error ? e.message : '删除失败'),
   });
 
   // 选为今日：指定该背景作为今日日签底图（当日有效，换一换恢复随机）
   const pinBg = useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch('/api/daily/select', {
+      const res = await adminFetch('/api/daily/select', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'background', id }),
       });
-      if (!res.ok) throw new Error('设置失败');
+      if (!res.ok) throw new Error(await apiErrorMessage(res, '设置失败'));
       return res.json() as Promise<DailyInfoLite>;
     },
     onSuccess: (data) => {
-      queryClient.setQueryData(['daily'], data);
+      // 合并写入保留素材计数，并失效 ['daily'] 让计数与今日信息重新对齐
+      queryClient.setQueryData<DailyInfoLite>(['daily'], (old) =>
+        old
+          ? {
+              ...old,
+              ...data,
+              quoteCount: data.quoteCount ?? old.quoteCount,
+              backgroundCount: data.backgroundCount ?? old.backgroundCount,
+            }
+          : data,
+      );
+      queryClient.invalidateQueries({ queryKey: ['daily'] });
       toast.success('已选为今日之底');
     },
-    onError: () => toast.error('设置失败，请重试'),
+    onError: (e) => toast.error(e instanceof Error ? e.message : '设置失败，请重试'),
   });
 
   return (
@@ -264,7 +280,22 @@ export function BackgroundsTab() {
       </div>
 
       {/* 网格 */}
-      {isLoading || items === null ? (
+      {isError && items === null ? (
+        <div className="mt-8 border border-dashed border-[var(--hairline)] bg-white/30 px-8 py-16 text-center">
+          <p className="font-serif-sc text-[15px] tracking-[0.2em] text-[var(--ink-soft)]">
+            背景库未能取到
+          </p>
+          <p className="mt-2.5 text-[13px] leading-relaxed text-[var(--ink-faint)]">
+            许是网络一时不通，稍候再试。
+          </p>
+          <button
+            onClick={() => refetch()}
+            className="mx-auto mt-6 flex h-9 items-center rounded-[2px] border border-[var(--hairline)] px-5 text-[13px] tracking-[0.2em] text-[var(--ink)] transition-all duration-300 hover:border-[var(--ink-faint)] hover:bg-white/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ink)]/60 active:scale-[0.98]"
+          >
+            重试
+          </button>
+        </div>
+      ) : isLoading || items === null ? (
         <div className="mt-8 grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="aspect-[3/4] rounded-[2px]" />
@@ -283,7 +314,7 @@ export function BackgroundsTab() {
             >
               <div className="relative aspect-[3/4] w-full overflow-hidden bg-[var(--paper-deep)]">
                 <Image
-                  src={`/api/backgrounds/${it.id}/image`}
+                  src={`/api/backgrounds/${it.id}/image?w=480`}
                   alt={it.label || '背景'}
                   fill
                   sizes="(max-width: 640px) 45vw, (max-width: 1024px) 30vw, 22vw"
@@ -301,7 +332,7 @@ export function BackgroundsTab() {
                     variant="ghost"
                     size="icon"
                     aria-label={`删除 ${it.label}`}
-                    className="h-7 w-7 shrink-0 text-[var(--ink-faint)] hover:bg-[#f3e9e4] hover:text-[#a8503a]"
+                    className="h-8 w-8 shrink-0 text-[var(--ink-faint)] hover:bg-[#f3e9e4] hover:text-[#a8503a]"
                     onClick={() => setDeleteId(it.id)}
                   >
                     <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />

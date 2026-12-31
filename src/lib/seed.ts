@@ -1,7 +1,7 @@
 // 首次启动种子：程序化生成水彩质感初始背景 + 导入参考图文案
 // 图片本体直接写入数据库（Postgres BYTEA / SQLite BLOB），跨实例持久化，不再依赖临时文件
 import sharp from 'sharp';
-import { db, ensureSchema, IS_POSTGRES } from './db';
+import { db, ensureSchema } from './db';
 import type { Season } from './season';
 
 // ---------- 确定性随机 ----------
@@ -395,23 +395,72 @@ const seedQuoteId = (i: number) => `preset-quote-${i + 1}`;
 
 let seeding: Promise<void> | null = null;
 
-// 播种标记（AppMeta.seeded）：一旦成功播种过，之后即使素材库被用户清空也不再重灌预设
-async function isSeedMarked(): Promise<boolean> {
-  try {
-    const rows = await db.$queryRawUnsafe<{ value: string }[]>(
-      `SELECT "value" FROM "AppMeta" WHERE "key" = 'seeded'`,
-    );
-    return rows.length > 0 && rows[0].value === '1';
-  } catch {
-    return false;
-  }
-}
+// 预设同步版本：预设文案/背景数量组合。新增预设后数量变化，
+// 下次访问自动补齐缺失条目（只补缺失、不覆盖已有、跳过用户删过的墓碑条目）。
+const SEED_VERSION = `${INITIAL_QUOTES.length}:${BG_SPECS.length}`;
 
-async function markSeeded(): Promise<void> {
-  const sql = IS_POSTGRES
-    ? `INSERT INTO "AppMeta" ("key", "value") VALUES ('seeded', '1') ON CONFLICT ("key") DO NOTHING`
-    : `INSERT OR IGNORE INTO "AppMeta" ("key", "value") VALUES ('seeded', '1')`;
-  await db.$executeRawUnsafe(sql);
+async function syncPresets(): Promise<void> {
+  const versionRow = await db.appMeta.findUnique({ where: { key: 'seedVersion' }, select: { value: true } });
+  if (versionRow?.value === SEED_VERSION) return; // 版本未变：快速返回，不查素材表
+
+  const [existingQuotes, existingBgs, tombstones] = await Promise.all([
+    db.quote.findMany({ select: { id: true, content: true } }),
+    db.background.findMany({ select: { id: true, label: true, origin: true } }),
+    db.appMeta.findMany({ where: { key: { startsWith: 'deleted:' } }, select: { key: true } }),
+  ]);
+  const deleted = new Set(tombstones.map((r) => r.key.slice('deleted:'.length)));
+  const quoteIds = new Set(existingQuotes.map((q) => q.id));
+  // 存量库里部分预设文案是此前经 API 手动补录的（cuid 主键）：按正文去重，避免重复灌入
+  const quoteContents = new Set(existingQuotes.map((q) => q.content));
+  const bgIds = new Set(existingBgs.map((b) => b.id));
+  const presetBgLabels = new Set(existingBgs.filter((b) => b.origin === 'preset').map((b) => b.label));
+
+  let failures = 0;
+  for (let i = 0; i < BG_SPECS.length; i++) {
+    const id = seedBgId(i);
+    const spec = BG_SPECS[i];
+    if (bgIds.has(id) || presetBgLabels.has(spec.name) || deleted.has(id)) continue;
+    try {
+      const buf = await generateWatercolorBg(spec, i);
+      await db.background.create({
+        data: { id, label: spec.name, origin: 'preset', palette: spec.palette, data: new Uint8Array(buf) },
+      });
+    } catch (e) {
+      // 并发同步主键冲突视为已存在；其余失败记账，版本标记不更新、下次重试
+      if ((e as { code?: string })?.code === 'P2002') continue;
+      failures++;
+      console.error(`[seed] background ${id} sync failed:`, e);
+    }
+  }
+  for (let i = 0; i < INITIAL_QUOTES.length; i++) {
+    const id = seedQuoteId(i);
+    const q = INITIAL_QUOTES[i];
+    if (quoteIds.has(id) || quoteContents.has(q.content) || deleted.has(id)) continue;
+    try {
+      await db.quote.create({
+        data: { id, content: q.content, footnote: q.footnote ?? null, season: q.season ?? null },
+      });
+    } catch (e) {
+      if ((e as { code?: string })?.code === 'P2002') continue;
+      failures++;
+      console.error(`[seed] quote ${id} sync failed:`, e);
+    }
+  }
+
+  if (failures > 0) {
+    throw new Error(`seed sync incomplete: ${failures} item(s) failed`);
+  }
+  await db.appMeta.upsert({
+    where: { key: 'seedVersion' },
+    create: { key: 'seedVersion', value: SEED_VERSION },
+    update: { value: SEED_VERSION },
+  });
+  // 兼容旧版 seeded 标记
+  await db.appMeta.upsert({
+    where: { key: 'seeded' },
+    create: { key: 'seeded', value: '1' },
+    update: { value: '1' },
+  });
 }
 
 export async function ensureSeeded(): Promise<void> {
@@ -419,39 +468,10 @@ export async function ensureSeeded(): Promise<void> {
   seeding = (async () => {
     await ensureSchema(); // 空库（Neon 首次接入）自动建表
     try {
-      if (await isSeedMarked()) return;
-      const bgCount = await db.background.count();
-      const quoteCount = await db.quote.count();
-      if (bgCount === 0) {
-        for (let i = 0; i < BG_SPECS.length; i++) {
-          const spec = BG_SPECS[i];
-          const buf = await generateWatercolorBg(spec, i);
-          await db.background
-            .create({
-              data: { id: seedBgId(i), label: spec.name, origin: 'preset', palette: spec.palette, data: new Uint8Array(buf) },
-            })
-            .catch(() => {
-              /* 并发种子冲突：已存在则跳过 */
-            });
-        }
-      }
-      if (quoteCount === 0) {
-        for (let i = 0; i < INITIAL_QUOTES.length; i++) {
-          const q = INITIAL_QUOTES[i];
-          await db.quote
-            .create({
-              data: { id: seedQuoteId(i), content: q.content, footnote: q.footnote ?? null, season: q.season ?? null },
-            })
-            .catch(() => {
-              /* 并发种子冲突：已存在则跳过 */
-            });
-        }
-      }
-      // 存量库（已在用、无标记）也会在此补记标记，后续清空不再重播
-      await markSeeded();
+      await syncPresets();
     } catch (e) {
       console.error('[seed] failed:', e);
-      seeding = null; // 允许下次重试
+      seeding = null; // 允许下次重试（版本标记未更新时下次访问会再同步）
     }
   })();
   return seeding;

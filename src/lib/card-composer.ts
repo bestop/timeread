@@ -75,15 +75,30 @@ function loadFont(fp: string): FontBox {
   return { font, upm: (font as unknown as { unitsPerEm: number }).unitsPerEm };
 }
 
-const serifBox = loadFont(FONT_SERIF_PATH);
-const kaiBox = loadFont(FONT_KAI_PATH);
-// 篆书印章字体（14 字子集）；意外缺失时以宋体兑底，印章依旧可用
-let zhuanBox = serifBox;
-try {
-  zhuanBox = loadFont(FONT_ZHUAN_PATH);
-} catch {
-  /* 字体缺失时保持宋体兑底 */
+// 字体懒加载：模块 import 不读字体文件，字体缺失只让合成接口报错，
+// 不拖垮文案列表等与合成无关的 API
+const fontCache = new Map<string, FontBox>();
+function getFontBox(fp: string, label: string): FontBox {
+  const hit = fontCache.get(fp);
+  if (hit) return hit;
+  try {
+    const box = loadFont(fp);
+    fontCache.set(fp, box);
+    return box;
+  } catch (e) {
+    throw new Error(`字体加载失败（${label}）：${fp}，请确认字体文件已随部署打包`, { cause: e });
+  }
 }
+const serifBox = () => getFontBox(FONT_SERIF_PATH, '宋体');
+const kaiBox = () => getFontBox(FONT_KAI_PATH, '文楷');
+// 篆书印章字体（14 字子集）；意外缺失时以宋体兑底，印章依旧可用
+const zhuanBox = (): FontBox => {
+  try {
+    return getFontBox(FONT_ZHUAN_PATH, '篆书');
+  } catch {
+    return serifBox();
+  }
+};
 
 interface GlyphRun {
   glyphs: { path: { toSVG(): string } }[];
@@ -182,7 +197,7 @@ function layoutParagraphs(
   fs: number,
   maxW: number,
   gapRatio = 0.55,
-): { lines: LineItem[][]; totalH: number; lh: number } {
+): { lines: LineItem[][]; totalH: number; lh: number; paraGap: number } {
   const lh = Math.round(fs * 1.78);
   const spacing = Math.round(fs * 0.1);
   // 闭合标点（，。、！？等）始终允许悬挂到行尾之外，确保绝不出现行首标点
@@ -190,23 +205,33 @@ function layoutParagraphs(
   let cur: LineItem[] = [];
   let curW = 0;
 
-  const measure = (t: string) => advancePx(serifBox, t, fs, spacing);
+  const measure = (t: string) => advancePx(serifBox(), t, fs, spacing);
 
   for (const para of paras) {
-    const tokens = paraTokens(para);
+    // 超宽 token（如长 URL/长英文词整行放不下）按字符拆开强制断行，避免溢出画布被裁切
+    const tokens: { text: string; style: SegStyle }[] = [];
+    for (const tk of paraTokens(para)) {
+      if (tk.text.length > 1 && measure(tk.text) > maxW) {
+        for (const ch of tk.text) tokens.push({ text: ch, style: tk.style });
+      } else {
+        tokens.push(tk);
+      }
+    }
     for (const tk of tokens) {
       const w = measure(tk.text);
       const isClosing = tk.text.length === 1 && CLOSING_PUNCT.has(tk.text);
-      const isOpening = tk.text.length === 1 && OPENING_PUNCT.has(tk.text);
       const fits = curW + w <= maxW || isClosing;
       if (!fits && cur.length > 0) {
-        // 行尾开引号后移
+        // 行尾开引号后移到下一行行首（不丢失）
+        const carried: LineItem[] = [];
         while (cur.length && cur[cur.length - 1].text.length === 1 && OPENING_PUNCT.has(cur[cur.length - 1].text)) {
-          curW -= cur.pop()!.w;
+          const popped = cur.pop()!;
+          curW -= popped.w;
+          carried.unshift(popped);
         }
-        groups.push(cur);
-        cur = [];
-        curW = 0;
+        if (cur.length) groups.push(cur);
+        cur = carried;
+        curW = carried.reduce((acc, it) => acc + it.w, 0);
       }
       cur.push({ text: tk.text, x: 0, w, style: tk.style });
       curW += w;
@@ -223,16 +248,23 @@ function layoutParagraphs(
   // 去掉末尾多余空行
   while (groups.length && groups[groups.length - 1].length === 0) groups.pop();
 
-  const paraGap = Math.round(fs * gapRatio);
+  // 段距与 layoutCard 落行共用同一公式（lh * gapRatio），且只在跨段时计一次，
+  // 保证 totalH 与实际渲染高度一致（字号选择/垂直居中不失真）
+  const paraGap = Math.round(lh * gapRatio);
   let totalH = 0;
-  let first = true;
+  let seenLine = false;
+  let prevWasParaBreak = false;
   for (const g of groups) {
-    if (g.length === 0) continue;
-    if (!first) totalH += paraGap;
+    if (g.length === 0) {
+      prevWasParaBreak = true;
+      continue;
+    }
+    if (seenLine && prevWasParaBreak) totalH += paraGap;
+    prevWasParaBreak = false;
+    seenLine = true;
     totalH += lh;
-    first = false;
   }
-  return { lines: groups, totalH, lh };
+  return { lines: groups, totalH, lh, paraGap };
 }
 
 function layoutCard(
@@ -272,7 +304,7 @@ function layoutCard(
       continue;
     }
     if (lines.length > 0 && prevWasParaBreak) {
-      y += Math.round(layout.lh * 0.55); // 段间距
+      y += layout.paraGap; // 段间距（与 totalH 估算共用同一值）
     }
     prevWasParaBreak = false;
     let x = geom.MARGIN_X;
@@ -344,11 +376,11 @@ export function buildOverlaySvg(opts: CardTextOptions): Buffer {
   if (showDate) {
     const dp = datePartsLocal(dateStr);
     const dateFs = geom.DATE_FS;
-    els.push(textToPathGroup(serifBox, `(${dp})`, MARGIN_X, geom.DATE_BASELINE, dateFs, { fill: tc }));
+    els.push(textToPathGroup(serifBox(), `(${dp})`, MARGIN_X, geom.DATE_BASELINE, dateFs, { fill: tc }));
     const cnDate = chineseDateLocal(dateStr);
-    const cnW = advancePx(serifBox, cnDate, dateFs, 6);
+    const cnW = advancePx(serifBox(), cnDate, dateFs, 6);
     els.push(
-      textToPathGroup(serifBox, cnDate, W - MARGIN_X - Math.round(cnW - 6), geom.DATE_BASELINE, dateFs, { fill: tc, letterSpacing: 6 }),
+      textToPathGroup(serifBox(), cnDate, W - MARGIN_X - Math.round(cnW - 6), geom.DATE_BASELINE, dateFs, { fill: tc, letterSpacing: 6 }),
     );
   }
 
@@ -364,7 +396,7 @@ export function buildOverlaySvg(opts: CardTextOptions): Buffer {
           `<rect x="${it.x - Math.round(fs * 0.12)}" y="${Math.round(baseline - fs * 0.76)}" width="${Math.round(it.w + fs * 0.1)}" height="${Math.round(fs * 0.92)}" rx="7" fill="${hlBg}"/>`,
         );
       }
-      texts.push(textToPathGroup(serifBox, it.text, it.x, baseline, fs, { fill: it.style === 'highlight' ? hlText : tc }));
+      texts.push(textToPathGroup(serifBox(), it.text, it.x, baseline, fs, { fill: it.style === 'highlight' ? hlText : tc }));
     }
     for (const r of underlineRuns(line)) {
       uls.push(
@@ -381,23 +413,22 @@ export function buildOverlaySvg(opts: CardTextOptions): Buffer {
     let fn = footnote.trim();
     const tailRoom = geom.SEAL_SIZE > 0 ? geom.SEAL_SIZE + 30 : 140;
     const maxFnW = W - MARGIN_X * 2 - tailRoom;
-    let w = advancePx(kaiBox, fn, fnFs, 1);
+    let w = advancePx(kaiBox(), fn, fnFs, 1);
     while (w > maxFnW && fnFs > 20) {
       fnFs -= 2;
-      w = advancePx(kaiBox, fn, fnFs, 1);
+      w = advancePx(kaiBox(), fn, fnFs, 1);
     }
     if (w > maxFnW) {
-      while (advancePx(kaiBox, fn + '…', fnFs, 1) > maxFnW && fn.length > 4) fn = fn.slice(0, -1);
+      while (advancePx(kaiBox(), fn + '…', fnFs, 1) > maxFnW && fn.length > 4) fn = fn.slice(0, -1);
       fn = fn + '…';
     }
     const fnColor = hexWithAlpha(tc, 0.72);
-    els.push(textToPathGroup(kaiBox, fn, MARGIN_X, geom.FOOTER_BASELINE, fnFs, { fill: fnColor, letterSpacing: 1 }));
+    els.push(textToPathGroup(kaiBox(), fn, MARGIN_X, geom.FOOTER_BASELINE, fnFs, { fill: fnColor, letterSpacing: 1 }));
     if (geom.AMP_FS > 0) {
-      els.push(textToPathGroup(serifBox, '&', W - MARGIN_X - 8, geom.FOOTER_BASELINE + 6, geom.AMP_FS, { fill: tc, opacity: 0.9 }));
+      els.push(textToPathGroup(serifBox(), '&', W - MARGIN_X - 8, geom.FOOTER_BASELINE + 6, geom.AMP_FS, { fill: tc, opacity: 0.9 }));
     }
-  } else if (geom.AMP_FS > 0) {
-    els.push(textToPathGroup(serifBox, '&', W - MARGIN_X - 8, geom.FOOTER_BASELINE + 6, geom.AMP_FS, { fill: tc, opacity: 0.9 }));
   }
+  // 无英文注脚时底部留白，不单独绘制 '&'（与上方注释一致）
 
   // 篆书印章（分享版落款）：朱底白字，随日期轮换
   if (geom.SEAL_SIZE > 0) {
@@ -406,10 +437,10 @@ export function buildOverlaySvg(opts: CardTextOptions): Buffer {
     const sy = geom.FOOTER_BASELINE - s + 12;
     const ch = sealCharForDate(dateStr);
     const fsC = Math.round(s * 0.6);
-    const wC = advancePx(zhuanBox, ch, fsC, 0);
+    const wC = advancePx(zhuanBox(), ch, fsC, 0);
     els.push(
       `<rect x="${sx}" y="${sy}" width="${s}" height="${s}" rx="7" fill="#A8503A" opacity="0.94"/>`,
-      textToPathGroup(zhuanBox, ch, Math.round(sx + (s - wC) / 2), Math.round(sy + s / 2 + fsC * 0.37), fsC, { fill: '#F8F1E8' }),
+      textToPathGroup(zhuanBox(), ch, Math.round(sx + (s - wC) / 2), Math.round(sy + s / 2 + fsC * 0.37), fsC, { fill: '#F8F1E8' }),
     );
   }
 

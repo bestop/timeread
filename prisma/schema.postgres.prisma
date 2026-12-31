@@ -37,6 +37,15 @@ model DailyCard {
   variant      Int      @default(0)
   showDate     Boolean  @default(true) // 图片上是否绘制日期角标（可选显示项，默认显示）
   image        Bytes?   // 已合成日签 JPEG（BYTEA）
+  quoteContent   String?  // 快照：合成时文案（往期冻结，素材删除不改写历史）
+  quoteFootnote  String?  // 快照：合成时英文注脚
+  backgroundLabel String? // 快照：合成时背景名
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt // 供图片 URL 缓存失效（素材/显隐变化即刷新）
+}
+
+// 内部标记：种子版本、预设删除墓碑（deleted:preset-*）等键值
+model AppMeta {
+  key   String @id
+  value String
 }

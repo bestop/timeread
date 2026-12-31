@@ -23,9 +23,17 @@ export function todayStr(now: Date = new Date()): string {
   return fmt.format(now);
 }
 
-/** 校验 YYYY-MM-DD 格式 */
+/** 严格校验 YYYY-MM-DD：格式 + 真实日历日期（往返比对，拒绝 2026-02-30 / 9999-99-99 等） */
 export function isValidDateStr(s: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(s);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** 日签可生成日期范围：2020-01-01 至今天（Asia/Shanghai），未来/过旧日期拒绝落库 */
+export function isAllowedDailyDate(s: string): boolean {
+  return isValidDateStr(s) && s >= '2020-01-01' && s <= todayStr();
 }
 
 interface DateParts {

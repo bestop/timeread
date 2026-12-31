@@ -88,16 +88,8 @@ function Shell() {
   const toggleAdmin = () => {
     // 以 localStorage 现值为准（口令也可能刚在某次写操作时经 prompt 存入）
     if (getAdminToken()) {
-      const input = window.prompt('管理口令已保存到本机。\n输入新口令可更换；留空并点确定则清除；点取消则不变。');
-      if (input === null) return;
-      const token = input.trim();
-      if (!token) {
-        clearAdminToken();
-        toast.success('已清除本机管理口令');
-        return;
-      }
-      setAdminToken(token);
-      toast.success('管理口令已更换');
+      clearAdminToken();
+      toast.success('已清除本机管理口令');
       return;
     }
     const input = window.prompt('请输入管理口令（只需输入一次，本机记住）');
@@ -214,8 +206,8 @@ function Shell() {
           <button
             type="button"
             onClick={toggleAdmin}
-            aria-label={hasAdminToken ? '管理口令已保存，点击更换或清除' : '输入管理口令'}
-            title={hasAdminToken ? '管理口令已保存到本机，点击更换或清除' : '输入管理口令后可增删素材'}
+            aria-label={hasAdminToken ? '管理口令已保存，点击清除' : '输入管理口令'}
+            title={hasAdminToken ? '管理口令已保存到本机，点击清除' : '输入管理口令后可增删素材'}
             className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-[2px] px-2 text-[11px] tracking-[0.28em] text-[var(--ink-faint)] transition-colors duration-300 hover:text-[var(--ink-soft)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ink)]/60"
           >
             {hasAdminToken ? (
